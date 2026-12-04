@@ -1,13 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
-  Cross,
-  Globe,
+  Users,
+  Play,
   Radio,
-  BookOpen,
-  Music,
-  Church,
   CalendarDays,
-  Baby,
+  Globe,
   ArrowLeft,
   Check,
 } from 'lucide-react';
@@ -31,46 +28,32 @@ export const LandingPage: React.FC = () => {
 
   const features: Feature[] = [
     {
+      icon: <Users className="w-6 h-6" />,
+      titleEn: 'Community Feed',
+      titleAr: 'منتدى المجتمع',
+      descEn: 'Share reflections, prayer requests, and patristic wisdom with Orthodox Christians worldwide.',
+      descAr: 'شارك تأملات وطلبات صلاة وحكم آبائية مع مسيحيين أرثوذكس حول العالم.',
+    },
+    {
+      icon: <Play className="w-6 h-6" />,
+      titleEn: 'Orthodox Videos',
+      titleAr: 'فيديوهات أرثوذكسية',
+      descEn: 'Byzantine chants, hymns, sermon highlights, and homilies.',
+      descAr: 'ترانيم بيزنطية وعظات ومقاطع روحية.',
+    },
+    {
       icon: <Radio className="w-6 h-6" />,
-      titleEn: 'Live Liturgies',
-      titleAr: 'قداسات بث مباشر',
-      descEn: 'Watch liturgies live from churches around the world.',
-      descAr: 'شاهد القداسات بث مباشر من كنائس حول العالم.',
-    },
-    {
-      icon: <BookOpen className="w-6 h-6" />,
-      titleEn: '244 Orthodox Books',
-      titleAr: '٢٤٤ كتاب أرثوذكسي',
-      descEn: "A great spiritual library, including Pope Shenouda's collection.",
-      descAr: 'مكتبة روحية كبيرة، منها مجموعة البابا شنودة.',
-    },
-    {
-      icon: <Music className="w-6 h-6" />,
-      titleEn: 'Hymns & Sermons',
-      titleAr: 'ترانيم وعظات',
-      descEn: 'Hymns, sermons, and short spiritual videos.',
-      descAr: 'ترانيم وعظات وفيديوهات روحية قصيرة.',
-    },
-    {
-      icon: <Church className="w-6 h-6" />,
-      titleEn: 'Church Directory',
-      titleAr: 'دليل الكنائس',
-      descEn: 'Find Orthodox churches near you, anywhere in the world.',
-      descAr: 'اعثر على الكنائس الأرثوذكسية أينما كنت.',
+      titleEn: 'Live Broadcasts',
+      titleAr: 'بث مباشر',
+      descEn: 'Stream live Divine Liturgies, Vespers, and feast day vigils.',
+      descAr: 'قداسات وصلاة الغروب والسهرات بث مباشر من الكنائس.',
     },
     {
       icon: <CalendarDays className="w-6 h-6" />,
-      titleEn: 'Church Calendar',
+      titleEn: 'Liturgical Calendar',
       titleAr: 'التقويم الكنسي',
-      descEn: 'Feasts, fasts, and saints, every day.',
-      descAr: 'الأعياد والأصوام والقديسون كل يوم.',
-    },
-    {
-      icon: <Baby className="w-6 h-6" />,
-      titleEn: 'Kids Corner',
-      titleAr: 'ركن الأطفال',
-      descEn: 'Safe, joyful faith content for your children.',
-      descAr: 'محتوى إيماني ممتع وآمن لأطفالك.',
+      descEn: 'Daily saint commemorations, scripture readings, and fasting guidelines.',
+      descAr: 'تذكارات القديسين وقراءات الكتاب المقدس وأيام الصوم كل يوم.',
     },
   ];
 
@@ -78,6 +61,18 @@ export const LandingPage: React.FC = () => {
     setAuthMode(mode);
     setShowAuth(true);
   };
+
+  // Deep-link the auth screens: the static landing in index.html links its
+  // Join / Log in buttons to ?auth=signup / ?auth=signin, and this opens
+  // the same screen once React mounts (also works shared as a plain link).
+  useEffect(() => {
+    try {
+      const auth = new URLSearchParams(window.location.search).get('auth');
+      if (auth === 'signup') openAuth('signup');
+      else if (auth === 'signin') openAuth('signin');
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (showAuth) {
     return <AuthPage initialMode={authMode} onBack={() => setShowAuth(false)} />;
@@ -110,6 +105,13 @@ export const LandingPage: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={() => openAuth('signup')}
+              className="px-4 py-1.5 rounded-full bg-[#1e3a8a] hover:bg-[#172554] text-white text-xs font-serif font-bold uppercase tracking-wider shadow transition-colors cursor-pointer"
+            >
+              {ar ? 'انضم' : 'Join'}
+            </button>
+            <button
+              type="button"
               onClick={() => openAuth('signin')}
               className="px-4 py-1.5 rounded-full text-xs font-serif font-bold uppercase tracking-wider text-[#1e3a8a] dark:text-[#93c5fd] hover:bg-(--bg-soft) dark:hover:bg-[#282019] transition-colors cursor-pointer"
             >
@@ -135,8 +137,8 @@ export const LandingPage: React.FC = () => {
           </p>
           <p className="text-sm text-[#1e3a8a] dark:text-[#93c5fd] font-serif leading-relaxed max-w-xl mx-auto mb-8">
             {ar
-              ? 'قداسات بث مباشر، ترانيم وعظات، ٢٤٤ كتاب أرثوذكسي، دليل الكنائس، والتقويم الكنسي — مجاني للأبد.'
-              : 'Live liturgies, hymns & sermons, 244 Orthodox books, a church directory, and the church calendar — free forever.'}
+              ? 'منتدى المجتمع، فيديوهات أرثوذكسية، بث مباشر، والتقويم الكنسي — مجاني للأبد.'
+              : 'Community feed, Orthodox videos, live broadcasts, and the liturgical calendar — free forever.'}
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
             <button
@@ -172,7 +174,7 @@ export const LandingPage: React.FC = () => {
         <h2 className="text-center font-serif font-bold text-lg uppercase tracking-wider mb-8 text-(--tx-strong) dark:text-[#f5ebd9]">
           {ar ? 'كل ما تحتاجه روحياً، في مكان واحد' : 'Everything your soul needs, in one place'}
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {features.map((f) => (
             <div
               key={f.titleEn}
@@ -208,7 +210,7 @@ export const LandingPage: React.FC = () => {
             onClick={() => openAuth('signup')}
             className="px-10 py-4 rounded-2xl bg-[#1e3a8a] hover:bg-[#172554] text-white font-serif font-bold text-sm uppercase tracking-wider shadow-xl transition-all cursor-pointer"
           >
-            {ar ? 'مجاني تماماً' : 'Completely Free'}
+            {ar ? 'انضم مجاناً' : 'Join Free'}
           </button>
         </div>
       </section>

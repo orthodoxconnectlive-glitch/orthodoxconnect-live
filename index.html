@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
 
     <!-- Web App Manifest & App Icon for PWA / Google Play -->
@@ -106,30 +106,87 @@
       ]
     }
     </script>
+    <!-- Static landing styles (Issue 2): the landing below is plain HTML so
+         crawlers and logged-out visitors see real text before any JavaScript
+         runs. React replaces it on mount; classes are prefixed oc- so they
+         can never clash with the app. -->
+    <style>
+      .oc-features { display: grid; grid-template-columns: 1fr; gap: 16px; }
+      @media (min-width: 640px) { .oc-features { grid-template-columns: 1fr 1fr; } }
+      .oc-btn-join:hover { background: #172554; }
+      .oc-btn-login:hover { background: #282019; }
+    </style>
   </head>
   <body class="bg-[#0f0c09] text-[#f5ebd9] antialiased">
-    <!-- Non-JavaScript Crawler Fallback Content -->
-    <noscript>
-      <div style="padding: 2rem; max-width: 800px; margin: 0 auto; font-family: Georgia, serif; line-height: 1.6; color: #f5ebd9; background-color: #1c1611;">
-        <h1 style="color: #c5a059;">OrthodoxConnect — Orthodox Christian Fellowship &amp; Liturgy</h1>
-        <p>Welcome to OrthodoxConnect (orthodoxconnect.live), a dedicated platform for Eastern and Oriental Orthodox Christian communities across the world.</p>
-        <h2>Public Features &amp; Resources</h2>
-        <ul>
-          <li><strong>Community Feed:</strong> Spiritual reflections, patristic quotations, and prayer requests from monasteries and parishes.</li>
-          <li><strong>Orthodox Videos:</strong> Byzantine chants, hymns, sermon highlights, and homilies.</li>
-          <li><strong>Live Broadcasts:</strong> Streaming Divine Liturgies, Vespers, and feast day vigils.</li>
-          <li><strong>Liturgical Calendar:</strong> Daily saint commemorations, scripture readings, and fasting guidelines.</li>
-        </ul>
-        <p>Please enable JavaScript in your browser to experience interactive livestreaming, real-time messaging, and parish community discussions.</p>
-      </div>
-    </noscript>
 
     <div id="root">
       <!-- Boot splash: shown instantly while the app bundle downloads, so the
            screen is never blank white. React replaces this on mount. -->
-      <div id="oc-boot" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#0f0c09;color:#f5ebd9;font-family:Georgia,serif;">
-        <div style="width:48px;height:48px;border-radius:16px;background:rgba(197,160,89,.2);border:1px solid #c5a059;display:flex;align-items:center;justify-content:center;color:#c5a059;font-size:22px;font-weight:bold;">☨</div>
-        <p style="font-weight:bold;letter-spacing:.15em;text-transform:uppercase;font-size:14px;">Loading OrthodoxConnect...</p>
+      <!-- Static landing page (Issue 2): real text in the HTML for crawlers
+           (Google, WhatsApp, Facebook, Telegram) and logged-out visitors.
+           Logged-in users never see it — React replaces #root on mount. -->
+      <div id="oc-boot" style="min-height:100vh;background:#0f0c09;color:#f5ebd9;font-family:Georgia,serif;">
+        <header style="position:sticky;top:0;z-index:20;background:rgba(15,12,9,.9);border-bottom:1px solid rgba(30,58,138,.3);">
+          <div style="max-width:1024px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <img src="/launchericon-512x512.png" alt="OrthodoxConnect" style="width:36px;height:36px;border-radius:12px;border:1px solid #1e3a8a;object-fit:cover;" />
+              <span style="font-weight:bold;font-size:14px;text-transform:uppercase;letter-spacing:.08em;">OrthodoxConnect</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <a href="?auth=signup" class="oc-btn-join" style="background:#1e3a8a;color:#fff;text-decoration:none;font-weight:bold;font-size:12px;text-transform:uppercase;letter-spacing:.08em;padding:8px 16px;border-radius:999px;">Join</a>
+              <a href="?auth=signin" class="oc-btn-login" style="color:#93c5fd;text-decoration:none;font-weight:bold;font-size:12px;text-transform:uppercase;letter-spacing:.08em;padding:8px 12px;border-radius:999px;">Log in</a>
+            </div>
+          </div>
+        </header>
+        <main style="max-width:768px;margin:0 auto;padding:56px 16px 40px;text-align:center;">
+          <img src="/launchericon-512x512.png" alt="OrthodoxConnect" style="width:80px;height:80px;border-radius:24px;border:2px solid #1e3a8a;margin-bottom:24px;object-fit:cover;" />
+          <h1 style="font-weight:bold;font-size:30px;text-transform:uppercase;letter-spacing:.06em;margin:0 0 16px;color:#f5ebd9;">OrthodoxConnect</h1>
+          <p style="font-weight:bold;font-size:22px;line-height:1.5;margin:0 0 12px;color:#e2e8f0;">One home for your whole Orthodox life.</p>
+          <p style="font-size:14px;line-height:1.7;color:#93c5fd;max-width:560px;margin:0 auto 32px;">Community feed, Orthodox videos, live broadcasts, and the liturgical calendar &mdash; free forever.</p>
+          <div style="display:flex;flex-direction:column;gap:12px;align-items:center;">
+            <a href="?auth=signup" class="oc-btn-join" style="background:#1e3a8a;color:#fff;text-decoration:none;font-weight:bold;font-size:14px;text-transform:uppercase;letter-spacing:.08em;padding:16px 32px;border-radius:16px;min-width:240px;">Join Free</a>
+            <a href="?auth=signin" class="oc-btn-login" style="border:2px solid #1e3a8a;color:#93c5fd;text-decoration:none;font-weight:bold;font-size:14px;text-transform:uppercase;letter-spacing:.08em;padding:14px 32px;border-radius:16px;min-width:240px;">I Have an Account</a>
+          </div>
+          <p style="font-size:11px;color:#93c5fd;margin:24px 0 0;">&#10003; Free forever &nbsp;&middot;&nbsp; &#10003; English &amp; عربي</p>
+        </main>
+        <section style="max-width:1024px;margin:0 auto;padding:40px 16px;">
+          <h2 style="text-align:center;font-weight:bold;font-size:18px;text-transform:uppercase;letter-spacing:.08em;margin:0 0 32px;">Everything your soul needs, in one place</h2>
+          <div class="oc-features">
+            <div style="background:#1a140e;border:1px solid rgba(30,58,138,.4);border-radius:24px;padding:24px;">
+              <div style="font-size:24px;margin-bottom:16px;">&#128172;</div>
+              <h3 style="font-weight:bold;font-size:14px;margin:0 0 6px;">Community Feed</h3>
+              <p style="font-size:12px;line-height:1.7;color:#93c5fd;margin:0;">Share reflections, prayer requests, and patristic wisdom with Orthodox Christians worldwide.</p>
+            </div>
+            <div style="background:#1a140e;border:1px solid rgba(30,58,138,.4);border-radius:24px;padding:24px;">
+              <div style="font-size:24px;margin-bottom:16px;">&#9654;&#65039;</div>
+              <h3 style="font-weight:bold;font-size:14px;margin:0 0 6px;">Orthodox Videos</h3>
+              <p style="font-size:12px;line-height:1.7;color:#93c5fd;margin:0;">Byzantine chants, hymns, sermon highlights, and homilies.</p>
+            </div>
+            <div style="background:#1a140e;border:1px solid rgba(30,58,138,.4);border-radius:24px;padding:24px;">
+              <div style="font-size:24px;margin-bottom:16px;">&#128251;</div>
+              <h3 style="font-weight:bold;font-size:14px;margin:0 0 6px;">Live Broadcasts</h3>
+              <p style="font-size:12px;line-height:1.7;color:#93c5fd;margin:0;">Stream live Divine Liturgies, Vespers, and feast day vigils.</p>
+            </div>
+            <div style="background:#1a140e;border:1px solid rgba(30,58,138,.4);border-radius:24px;padding:24px;">
+              <div style="font-size:24px;margin-bottom:16px;">&#128197;</div>
+              <h3 style="font-weight:bold;font-size:14px;margin:0 0 6px;">Liturgical Calendar</h3>
+              <p style="font-size:12px;line-height:1.7;color:#93c5fd;margin:0;">Daily saint commemorations, scripture readings, and fasting guidelines.</p>
+            </div>
+          </div>
+        </section>
+        <section style="max-width:768px;margin:0 auto;padding:40px 16px;text-align:center;">
+          <div style="background:rgba(30,58,138,.1);border:2px solid rgba(30,58,138,.5);border-radius:24px;padding:32px;">
+            <h2 style="font-weight:bold;font-size:20px;margin:0 0 12px;">Your Orthodox family is waiting.</h2>
+            <p style="font-size:14px;color:#93c5fd;margin:0 0 24px;">Join hundreds of Orthodox Christians who already found their home here.</p>
+            <a href="?auth=signup" class="oc-btn-join" style="display:inline-block;background:#1e3a8a;color:#fff;text-decoration:none;font-weight:bold;font-size:14px;text-transform:uppercase;letter-spacing:.08em;padding:16px 40px;border-radius:16px;">Join Free</a>
+          </div>
+        </section>
+        <footer style="border-top:1px solid rgba(30,58,138,.3);margin-top:24px;">
+          <div style="max-width:1024px;margin:0 auto;padding:24px 16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+            <span style="font-size:10px;text-transform:uppercase;letter-spacing:.2em;color:#93c5fd;">OrthodoxConnect &middot; Fellowship in Faith</span>
+            <a href="?auth=signin" style="font-size:12px;color:#93c5fd;text-decoration:none;">Sign in</a>
+          </div>
+        </footer>
       </div>
     </div>
     <!-- Boot watchdog: if the app bundle never mounts (e.g. a stale cached

@@ -50,6 +50,7 @@ const CLOUDINARY_CLOUD_NAME = 'z1ihehha';
 const CLOUDINARY_PRESET = 'orthodox_books';
 
 const HANNA_PHOTO_URL = 'https://eadn-wc05-6472364.nxedge.io/wp-content/uploads/2021/02/صورة-حنا-ابو-سيف.jpg';
+const TADROS_PHOTO_URL = 'https://st-takla.org/Gallery/var/resizes/Clergy/Coptic-Priests/Father-Tadros-Yaacoub-Malaty/www-St-Takla-org--Father-Tadros-Y-Malaty-02.jpg';
 
 // Google Drive "uc?export=download" links force a file-save dialog on mobile.
 // Rewrite them to Drive's inline preview so books open in the reader instead.
@@ -70,6 +71,18 @@ const getYouTubeEmbedUrl = (url: string): string | null => {
       if (v) return `https://www.youtube.com/embed/${encodeURIComponent(v)}`;
       const m = u.pathname.match(/\/(?:embed|shorts|live)\/([A-Za-z0-9_-]{6,})/);
       if (m) return `https://www.youtube.com/embed/${m[1]}`;
+    }
+  } catch { /* not a URL */ }
+  return null;
+};
+
+const getYouTubeThumbUrl = (url: string): string | null => {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, '');
+    if (host === 'youtube.com' || host === 'youtu.be') {
+      const v = u.searchParams.get('v') || (host === 'youtu.be' ? u.pathname.slice(1) : null);
+      if (v) return `https://img.youtube.com/vi/${encodeURIComponent(v)}/hqdefault.jpg`;
     }
   } catch { /* not a URL */ }
   return null;
@@ -97,6 +110,8 @@ export const LibraryView: React.FC<{ focusBookId?: string | null; onFocusBookCon
   const [shenoudaOpen, setShenoudaOpen] = useState<boolean>(false);
   const [hannaOpen, setHannaOpen] = useState<boolean>(false);
   const [gregoriosOpen, setGregoriosOpen] = useState<boolean>(false);
+  const [tadrosOpen, setTadrosOpen] = useState<boolean>(false);
+  const [tadrosSermons, setTadrosSermons] = useState<any[]>([]);
   // Bumps to force a full remount of the reader if its error boundary retries.
   const [readerAttempt, setReaderAttempt] = useState(0);
   const [commentBook, setCommentBook] = useState<Book | null>(null);
@@ -206,7 +221,10 @@ export const LibraryView: React.FC<{ focusBookId?: string | null; onFocusBookCon
   const isGregoriosBook = (b: Book) =>
     /الأنبا غريغوريوس/.test(b.author_ar || '') || /Anba Gregorios/i.test(b.author_en || '');
   const gregoriosBooks = books.filter((b) => !isShenoudaBook(b) && !isHannaBook(b) && isGregoriosBook(b));
-  const otherBooks = books.filter((b) => !isShenoudaBook(b) && !isHannaBook(b) && !isGregoriosBook(b));
+  const isTadrosBook = (b: Book) =>
+    /تادرس يعقوب/.test(b.author_ar || '') || /Tadros Yacoub/i.test(b.author_en || '');
+  const tadrosBooks = books.filter((b) => !isShenoudaBook(b) && !isHannaBook(b) && !isGregoriosBook(b) && isTadrosBook(b));
+  const otherBooks = books.filter((b) => !isShenoudaBook(b) && !isHannaBook(b) && !isGregoriosBook(b) && !isTadrosBook(b));
 
   const openAddModal = () => {
     setEditingBookId(null);
@@ -414,6 +432,9 @@ function BookReactButton({ book, profile, language }: { book: Book; profile: any
     } else if (isGregoriosBook(target)) {
       // Gregorios books live inside the collection card — open it instead.
       setGregoriosOpen(true);
+    } else if (isTadrosBook(target)) {
+      // Tadros books live inside the collection card — open it instead.
+      setTadrosOpen(true);
     } else {
       setHighlightBookId(target.id);
       setTimeout(() => {
@@ -423,6 +444,20 @@ function BookReactButton({ book, profile, language }: { book: Book; profile: any
     }
     onFocusBookConsumed && onFocusBookConsumed();
   }, [focusBookId, books]);
+
+  // Fr. Tadros Yacoub Malaty sermon videos, shown inside his collection modal.
+  useEffect(() => {
+    if (!tadrosOpen || tadrosSermons.length > 0) return;
+    fetch(`${API_BASE_URL}/api/sermons`)
+      .then((r) => r.json())
+      .then((data) => {
+        const list = Array.isArray(data) ? data : data?.sermons || [];
+        setTadrosSermons(
+          list.filter((s: any) => /تادرس يعقوب/.test(s.title || '') || /تادرس يعقوب/.test(s.speaker || ''))
+        );
+      })
+      .catch(() => { /* videos section just stays hidden */ });
+  }, [tadrosOpen]);
 
   const uploadToCloudinary = async (file: File): Promise<string> => {
     const data = new FormData();
@@ -816,6 +851,42 @@ function BookReactButton({ book, profile, language }: { book: Book; profile: any
                 <button
                   type="button"
                   onClick={() => setGregoriosOpen(true)}
+                  className="px-5 py-2.5 rounded-full bg-[#d4a24e] hover:bg-[#e5b85c] text-[#1c1410] text-sm font-serif font-bold flex items-center gap-2 shadow-md transition-all cursor-pointer"
+                >
+                  <BookOpen className="w-4 h-4" />
+                  {language === 'ar' ? 'عرض كل الكتب' : 'View All Books'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fr. Tadros Yacoub Malaty collection spotlight — all his books and sermons in one spot */}
+      {tadrosBooks.length > 0 && (
+        <div className="rounded-3xl overflow-hidden border-2 border-(--ln-gold) dark:border-[#8b6b4a] shadow-lg bg-gradient-to-br from-[#2b1d12] via-[#1c1410] to-[#2b1d12]">
+          <div className="flex flex-col sm:flex-row items-center gap-5 p-5 sm:p-6">
+            <img
+              src={TADROS_PHOTO_URL}
+              alt={language === 'ar' ? 'القمص تادرس يعقوب ملطي' : 'Fr. Tadros Yacoub Malaty'}
+              className="w-28 sm:w-36 rounded-xl shadow-2xl border border-[#8b6b4a]/50 shrink-0"
+            />
+            <div className="flex-1 text-center sm:text-left rtl:sm:text-right">
+              <div className="text-[10px] font-serif uppercase tracking-[0.25em] text-[#d4a24e] mb-1">
+                ✦ {language === 'ar' ? 'مكتبة القمص تادرس يعقوب ملطي' : 'Fr. Tadros Yacoub Malaty Library'} ✦
+              </div>
+              <h2 className="font-serif-coptic font-bold text-xl sm:text-2xl text-[#f5ebd9] mb-1">
+                {language === 'ar' ? 'القمص تادرس يعقوب ملطي' : 'Fr. Tadros Yacoub Malaty'}
+              </h2>
+              <p className="text-xs text-[#c9b18c] font-serif leading-relaxed mb-4">
+                {language === 'ar'
+                  ? `كل كتبه وعظاته في مكان واحد — ${tadrosBooks.length} كتاب`
+                  : `All his books and sermons in one place — ${tadrosBooks.length} books`}
+              </p>
+              <div className="flex flex-wrap gap-2 justify-center sm:justify-start rtl:sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => setTadrosOpen(true)}
                   className="px-5 py-2.5 rounded-full bg-[#d4a24e] hover:bg-[#e5b85c] text-[#1c1410] text-sm font-serif font-bold flex items-center gap-2 shadow-md transition-all cursor-pointer"
                 >
                   <BookOpen className="w-4 h-4" />
@@ -1303,6 +1374,142 @@ function BookReactButton({ book, profile, language }: { book: Book; profile: any
                   </div>
                 </div>
               ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fr. Tadros Yacoub Malaty collection modal — full screen, all his books and sermon videos */}
+      {tadrosOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm" onClick={() => setTadrosOpen(false)}>
+          <div
+            className="bg-(--bg-soft) dark:bg-[#18120e] w-full h-full relative text-(--tx-strong) dark:text-[#f5ebd9] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-5 pb-3 border-b border-(--ln-gold)/30 flex items-center gap-3">
+              <img src={TADROS_PHOTO_URL} alt="" className="w-10 h-14 object-cover rounded-lg border border-[#8b6b4a]/50 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <h2 className="font-serif-coptic font-bold text-lg leading-snug">
+                  {language === 'ar' ? 'مكتبة القمص تادرس يعقوب ملطي' : 'Fr. Tadros Yacoub Malaty Library'}
+                </h2>
+                <p className="text-xs text-(--tx-mute) dark:text-[#a89379] font-serif mt-0.5">
+                  {language === 'ar' ? `${tadrosBooks.length} كتاب` : `${tadrosBooks.length} books`}
+                </p>
+              </div>
+              <button
+                onClick={() => setTadrosOpen(false)}
+                className="text-(--tx-mute) hover:text-(--tx-strong) dark:hover:text-white shrink-0"
+                aria-label={language === 'ar' ? 'إغلاق' : 'Close'}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="overflow-y-auto p-4 flex-1">
+              <div className="max-w-4xl mx-auto space-y-2">
+              {tadrosBooks.map((book) => (
+                <div
+                  key={book.id}
+                  className="flex items-center gap-3 p-2.5 rounded-2xl bg-(--bg-card) dark:bg-[#1c1611] border border-(--ln-gold)/40"
+                >
+                  {book.cover_image_url ? (
+                    <img src={book.cover_image_url} alt={book.title_ar} className="w-10 h-14 object-cover rounded-lg shrink-0" />
+                  ) : (
+                    <div className="w-10 h-14 rounded-lg bg-(--bg-soft) dark:bg-[#282019] flex items-center justify-center shrink-0">
+                      <BookOpen className="w-5 h-5 text-(--ac-gold-tx)" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="font-serif-coptic font-bold text-sm line-clamp-2">
+                      {language === 'ar' ? book.title_ar : book.title_en || book.title_ar}
+                    </div>
+                    <div className="text-[11px] text-(--tx-mute) dark:text-[#a89379] font-serif mt-0.5 line-clamp-1">
+                      {language === 'ar' ? book.author_ar : book.author_en || book.author_ar}
+                    </div>
+                    <div className="text-[10px] text-(--tx-mute) dark:text-[#a89379] font-serif">
+                      &#128065; {book.reads_count || 0} {language === 'ar' ? 'قراءة' : 'reads'}
+                    </div>
+                  </div>
+                  {book.category === 'audiobook' ? (
+                    <button
+                      type="button"
+                      onClick={() => { setTadrosOpen(false); recordBookRead(book.id); setPlayingBook(book); }}
+                      className="px-3 py-1.5 rounded-xl bg-(--ac-gold) text-white text-[11px] font-serif font-bold hover:bg-(--ac-gold-deep) transition-colors shrink-0 cursor-pointer"
+                    >
+                      {language === 'ar' ? 'استمع الآن' : 'Listen Now'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => { recordBookRead(book.id); setReadingBook(book); }}
+                      className="px-3 py-1.5 rounded-xl bg-(--ac-gold) text-white text-[11px] font-serif font-bold hover:bg-(--ac-gold-deep) transition-colors shrink-0 cursor-pointer"
+                    >
+                      {language === 'ar' ? 'اقرأ' : 'Read'}
+                    </button>
+                  )}
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => shareBook(book)}
+                      className="p-1.5 text-(--tx-mute) hover:text-amber-500 transition-colors"
+                      title={language === 'ar' ? 'مشاركة' : 'Share'}
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => openEditModal(book)}
+                      className="p-1.5 text-(--tx-mute) hover:text-amber-500 transition-colors"
+                      title={language === 'ar' ? 'تعديل' : 'Edit'}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => handleDeleteBook(book.id)}
+                      className="p-1.5 text-(--tx-mute) hover:text-red-500 transition-colors"
+                      title={language === 'ar' ? 'حذف' : 'Delete'}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {tadrosSermons.length > 0 && (
+                <div className="pt-4">
+                  <h3 className="font-serif-coptic font-bold text-base mb-2">
+                    {language === 'ar' ? 'عظات فيديو' : 'Sermon Videos'}
+                  </h3>
+                  <div className="space-y-2">
+                    {tadrosSermons.map((s: any) => {
+                      const thumb = getYouTubeThumbUrl(s.media_url || '');
+                      return (
+                        <div
+                          key={s.id}
+                          className="flex items-center gap-3 p-2.5 rounded-2xl bg-(--bg-card) dark:bg-[#1c1611] border border-(--ln-gold)/40"
+                        >
+                          <div className="w-16 h-11 rounded-lg bg-(--bg-soft) dark:bg-[#282019] flex items-center justify-center shrink-0 overflow-hidden">
+                            {thumb ? (
+                              <img src={thumb} alt="" className="w-full h-full object-cover" />
+                            ) : (
+                              <Play className="w-5 h-5 text-(--ac-gold-tx)" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="font-serif-coptic font-bold text-sm line-clamp-2">{s.title}</div>
+                            <div className="text-[11px] text-(--tx-mute) dark:text-[#a89379] font-serif mt-0.5 line-clamp-1">{s.speaker}</div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => { setTadrosOpen(false); setPlayingBook({ id: s.id, title_ar: s.title, author_ar: 'القمص تادرس يعقوب ملطي', category: 'audiobook', file_url: s.media_url }); }}
+                            className="px-3 py-1.5 rounded-xl bg-(--ac-gold) text-white text-[11px] font-serif font-bold hover:bg-(--ac-gold-deep) transition-colors shrink-0 cursor-pointer"
+                          >
+                            {language === 'ar' ? 'شاهد' : 'Watch'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               </div>
             </div>
           </div>

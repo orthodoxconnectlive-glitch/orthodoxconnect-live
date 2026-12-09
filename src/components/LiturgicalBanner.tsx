@@ -112,10 +112,23 @@ export const LiturgicalBanner: React.FC<LiturgicalBannerProps> = ({ onOpenCalend
       canvas.width = W; canvas.height = H;
       const ctx = canvas.getContext('2d');
       if (!ctx) return null;
+      // Match the shared picture to the current theme (same tokens as the card).
+      const rootStyle = getComputedStyle(document.documentElement);
+      const token = (name: string, fallback: string) => rootStyle.getPropertyValue(name).trim() || fallback;
+      const isDarkTheme = document.documentElement.classList.contains('dark');
+      const P = {
+        bg0: token('--bg-card-hi', '#E8F4FA'),
+        bg1: token('--bg-card', '#DCEEF7'),
+        bg2: token('--bg-soft', '#C4DFED'),
+        border: token('--ln-gold', '#c9a227'),
+        gold: token('--ac-gold-tx', '#7A5A14'),
+        ink: token('--tx-strong', '#183451'),
+        fast: isDarkTheme ? '#6ee7b7' : '#065F46',
+      };
       const grad = ctx.createLinearGradient(0, 0, 0, H);
-      grad.addColorStop(0, '#E8F4FA'); grad.addColorStop(0.5, '#DCEEF7'); grad.addColorStop(1, '#C4DFED');
+      grad.addColorStop(0, P.bg0); grad.addColorStop(0.5, P.bg1); grad.addColorStop(1, P.bg2);
       ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = '#c9a227'; ctx.lineWidth = 5;
+      ctx.strokeStyle = P.border; ctx.lineWidth = 5;
       ctx.strokeRect(26, 26, W - 52, H - 52);
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       let y = 84;
@@ -126,32 +139,32 @@ export const LiturgicalBanner: React.FC<LiturgicalBannerProps> = ({ onOpenCalend
         ctx.restore();
         y += imgSize + 34;
       } else {
-        ctx.fillStyle = '#7A5A14'; ctx.font = '110px Georgia, serif';
+        ctx.fillStyle = P.gold; ctx.font = '110px Georgia, serif';
         ctx.fillText('†', W / 2, y + 40); y += 130;
       }
-      ctx.fillStyle = '#7A5A14'; ctx.font = F.brand;
+      ctx.fillStyle = P.gold; ctx.font = F.brand;
       ctx.fillText('O R T H O D O X C O N N E C T', W / 2, y); y += 62;
-      ctx.fillStyle = '#183451'; ctx.font = F.date;
+      ctx.fillStyle = P.ink; ctx.font = F.date;
       ctx.fillText(String(todayData.date).toUpperCase(), W / 2, y); y += 54;
       ctx.font = F.sub;
       ctx.fillText(formatCopticDate(ct, language), W / 2, y); y += 54;
-      ctx.fillStyle = '#065F46'; ctx.font = F.sub;
+      ctx.fillStyle = P.fast; ctx.font = F.sub;
       ctx.fillText(todayData.fastingInfo, W / 2, y); y += 58;
       ctx.strokeStyle = 'rgba(201,162,39,0.6)'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(W / 2 - 190, y); ctx.lineTo(W / 2 + 190, y); ctx.stroke(); y += 46;
       if (titleLines.length) {
-        ctx.fillStyle = '#7A5A14'; ctx.font = F.head;
+        ctx.fillStyle = P.gold; ctx.font = F.head;
         ctx.fillText(synaxHead, W / 2, y); y += 50;
-        ctx.fillStyle = '#183451'; ctx.font = F.title;
+        ctx.fillStyle = P.ink; ctx.font = F.title;
         for (const ln of titleLines) { ctx.fillText(ln, W / 2, y); y += 60; }
         y += 16;
       }
-      ctx.fillStyle = '#183451'; ctx.font = F.verse;
+      ctx.fillStyle = P.ink; ctx.font = F.verse;
       for (const ln of verseLines) { ctx.fillText(ln, W / 2, y); y += 62; }
       y += 8;
-      ctx.fillStyle = '#7A5A14'; ctx.font = F.ref;
+      ctx.fillStyle = P.gold; ctx.font = F.ref;
       ctx.fillText(`— ${todayData.scriptureRef}`, W / 2, y); y += 78;
-      ctx.fillStyle = '#7A5A14'; ctx.font = F.foot;
+      ctx.fillStyle = P.gold; ctx.font = F.foot;
       ctx.fillText('orthodoxconnect.live', W / 2, y);
       return await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), 'image/png'));
     } catch (e) {
@@ -198,9 +211,9 @@ export const LiturgicalBanner: React.FC<LiturgicalBannerProps> = ({ onOpenCalend
 
   return (
     <>
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-b from-[#E8F4FA] via-[#DCEEF7] to-[#C4DFED] border border-[#5687A6]/40 p-5 pt-6 shadow-xl mb-6">
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-b from-(--bg-card-hi) via-(--bg-card) to-(--bg-soft) border-2 border-(--ln-gold) p-5 pt-6 shadow-xl mb-6">
         {/* Night-sky decor: golden glow + twinkling stars + Orthodox cross emblem */}
-        <div className="absolute inset-x-0 top-0 h-48 bg-[radial-gradient(ellipse_65%_85%_at_50%_0%,rgba(255,255,255,0.7),transparent)] pointer-events-none" />
+        <div className="absolute inset-x-0 top-0 h-48 bg-[radial-gradient(ellipse_65%_85%_at_50%_0%,rgba(212,162,78,0.20),transparent)] pointer-events-none" />
         {[
           { l: '12%', t: '18%', d: '0s', s: 3 },
           { l: '22%', t: '8%', d: '0.7s', s: 2 },
@@ -213,7 +226,7 @@ export const LiturgicalBanner: React.FC<LiturgicalBannerProps> = ({ onOpenCalend
         ].map((st, i) => (
           <span
             key={i}
-            className="absolute rounded-full bg-[#5687A6] animate-pulse pointer-events-none"
+            className="absolute rounded-full bg-(--ac-gold) animate-pulse pointer-events-none"
             style={{ left: st.l, top: st.t, width: st.s, height: st.s, animationDelay: st.d, opacity: 0.8 }}
           />
         ))}
@@ -224,21 +237,21 @@ export const LiturgicalBanner: React.FC<LiturgicalBannerProps> = ({ onOpenCalend
             <img
               src="/launchericon-512x512.png"
               alt=""
-              className="w-20 h-20 rounded-full object-cover drop-shadow-[0_0_16px_rgba(40,93,160,0.35)]"
+              className="w-20 h-20 rounded-full object-cover drop-shadow-[0_0_16px_rgba(197,160,89,0.45)]"
             />
           </div>
 
           {/* Date, Coptic date & Fasting pills */}
           <div className="flex items-center justify-center gap-2 flex-wrap text-xs">
-            <span className="px-3 py-1 rounded-full bg-white/85 border border-[#5687A6]/50 text-[#183451] font-serif font-bold text-xs uppercase tracking-wider flex items-center gap-1">
-              <Sparkles className="w-3 h-3 text-[#285DA0]" />
+            <span className="px-3 py-1 rounded-full bg-(--bg-inset) border border-(--ln-gold) text-(--tx-strong) font-serif font-bold text-xs uppercase tracking-wider flex items-center gap-1">
+              <Sparkles className="w-3 h-3 text-(--ac-gold-tx)" />
               {todayData.date}
             </span>
-            <span className="px-3 py-1 rounded-full bg-white/85 border border-[#5687A6]/50 text-[#183451] font-serif font-bold text-xs uppercase tracking-wider">
+            <span className="px-3 py-1 rounded-full bg-(--bg-inset) border border-(--ln-gold) text-(--tx-strong) font-serif font-bold text-xs uppercase tracking-wider">
               {formatCopticDate(copticToday, language)}
             </span>
-            <span className="px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-600/40 text-emerald-800 font-serif font-bold text-xs uppercase tracking-wider flex items-center gap-1">
-              <Utensils className="w-3 h-3 text-emerald-600" />
+            <span className="px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-600/40 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300 font-serif font-bold text-xs uppercase tracking-wider flex items-center gap-1">
+              <Utensils className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
               {todayData.fastingInfo}
             </span>
           </div>
@@ -247,23 +260,23 @@ export const LiturgicalBanner: React.FC<LiturgicalBannerProps> = ({ onOpenCalend
           {titles.length > 0 && (
             <button
               onClick={() => setReaderDate(copticToday)}
-              className="w-full text-center p-3.5 rounded-2xl bg-white/85 border border-[#5687A6]/40 hover:border-[#285DA0]/70 transition-colors cursor-pointer group"
+              className="w-full text-center p-3.5 rounded-2xl bg-(--bg-inset) border border-(--ln-gold) hover:border-(--ac-gold) transition-colors cursor-pointer group"
             >
               <div className="flex items-center justify-center gap-2 mb-1.5">
-                <BookOpen className="w-3.5 h-3.5 text-[#285DA0]" />
-                <span className="text-xs font-serif font-black uppercase tracking-wider text-[#7A5A14]">
+                <BookOpen className="w-3.5 h-3.5 text-(--ac-gold-tx)" />
+                <span className="text-xs font-serif font-black uppercase tracking-wider text-(--ac-gold-tx)">
                   {isAr ? 'سنكسار اليوم' : "Today's Synaxarium"}
                 </span>
-                <ChevronRight className={`w-4 h-4 text-[#5687A6] group-hover:text-[#285DA0] transition-colors shrink-0 ${isAr ? 'rotate-180' : ''}`} />
+                <ChevronRight className={`w-4 h-4 text-(--tx-mute) group-hover:text-(--ac-gold-tx) transition-colors shrink-0 ${isAr ? 'rotate-180' : ''}`} />
               </div>
               <div className="space-y-1">
                 {titles.slice(0, 3).map((title, i) => (
-                  <p key={i} className="text-sm font-serif-coptic font-bold text-[#183451] leading-relaxed">
+                  <p key={i} className="text-sm font-serif-coptic font-bold text-(--tx-strong) leading-relaxed">
                     {title}
                   </p>
                 ))}
                 {titles.length > 3 && (
-                  <p className="text-xs font-serif text-[#7A5A14] italic">
+                  <p className="text-xs font-serif text-(--ac-gold-tx) italic">
                     {isAr ? `+ ${titles.length - 3} تذكارات أخرى — اضغط للقراءة` : `+ ${titles.length - 3} more — tap to read`}
                   </p>
                 )}
@@ -272,14 +285,14 @@ export const LiturgicalBanner: React.FC<LiturgicalBannerProps> = ({ onOpenCalend
           )}
 
           {/* Scripture Verse Quote */}
-          <div className="w-full p-3.5 rounded-2xl bg-white/85 border border-[#5687A6]/40 flex items-start justify-between gap-3 text-start">
+          <div className="w-full p-3.5 rounded-2xl bg-(--bg-inset) border border-(--ln-gold) flex items-start justify-between gap-3 text-start">
             <div className="flex items-start gap-2.5">
-              <BookOpen className="w-4 h-4 text-[#285DA0] shrink-0 mt-0.5" />
+              <BookOpen className="w-4 h-4 text-(--ac-gold-tx) shrink-0 mt-0.5" />
               <div>
-                <p className="text-sm text-[#183451] italic font-serif font-semibold leading-relaxed">
+                <p className="text-sm text-(--tx-strong) italic font-serif font-semibold leading-relaxed">
                   "{todayData.scriptureText}"
                 </p>
-                <span className="text-xs text-[#7A5A14] font-serif font-black uppercase tracking-wider mt-1 block">
+                <span className="text-xs text-(--ac-gold-tx) font-serif font-black uppercase tracking-wider mt-1 block">
                   — {todayData.scriptureRef}
                 </span>
               </div>
@@ -287,10 +300,10 @@ export const LiturgicalBanner: React.FC<LiturgicalBannerProps> = ({ onOpenCalend
 
             <button
               onClick={handleShareScripture}
-              className="p-1.5 rounded-xl bg-white/85 hover:bg-[#285DA0] hover:text-white border border-[#5687A6]/50 text-[#183451] transition-colors shrink-0 cursor-pointer shadow-sm"
+              className="p-1.5 rounded-xl bg-(--bg-inset) hover:bg-(--ac-gold) hover:text-white border border-(--ln-gold) text-(--tx-strong) transition-colors shrink-0 cursor-pointer shadow-sm"
               title="Share Scripture Verse"
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
+              {copied ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
             </button>
           </div>
 
@@ -306,9 +319,9 @@ export const LiturgicalBanner: React.FC<LiturgicalBannerProps> = ({ onOpenCalend
             <button
               onClick={handleShareCard}
               title="Share today's card"
-              className="px-6 py-3 rounded-full bg-white/85 hover:bg-white border border-[#285DA0]/60 text-[#183451] font-serif font-black text-sm uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer"
+              className="px-6 py-3 rounded-full bg-(--bg-inset) hover:bg-(--bg-card-hi) border border-(--ln-gold) text-(--tx-strong) font-serif font-black text-sm uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer"
             >
-              {cardShared ? <Check className="w-4 h-4 text-emerald-600" /> : <Share2 className="w-4 h-4" />}
+              {cardShared ? <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> : <Share2 className="w-4 h-4" />}
               <span>{isAr ? 'مشاركة' : 'Share'}</span>
             </button>
           </div>

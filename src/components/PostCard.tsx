@@ -1358,11 +1358,11 @@ export const PostCard: React.FC<PostCardProps> = ({
           onClick={async () => {
             const shareUrl = `https://orthodoxconnect.live/post/${post.id}`;
             const shareText = post.content ? String(post.content).slice(0, 280) : 'OrthodoxConnect';
-            const fullShareText = `${shareText}\n\n${shareUrl}`;
-            // One share path for web + native: the Android WebView has no
-            // navigator.share, so the app used to only copy the link.
-            const img = await buildPostShareImage(post).catch(() => null);
-            await shareContent({ title: 'OrthodoxConnect', text: shareText, url: shareUrl, imageBlob: img });
+            // Share the LINK only (Hany, 2026-12-10, same as Today): the
+            // Worker already serves Open Graph tags for /post/:id, so
+            // Facebook/WhatsApp show the photo preview and tapping it opens
+            // the post. Attaching the card photo made Facebook drop the link.
+            await shareContent({ title: 'OrthodoxConnect', text: shareText, url: shareUrl });
           }}
           className="p-2 text-(--tx-soft) hover:text-(--tx-head) hover:bg-(--bg-inset) dark:hover:bg-[#282019] rounded-xl transition-colors cursor-pointer"
           title={language === 'ar' ? 'نسخ رابط المنشور' : 'Copy link to post'}

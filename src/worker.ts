@@ -3055,6 +3055,22 @@ export default {
         return jsonResponse({ success: true, sent, chunk: (results || []).length, offset, total, next_offset: offset + (results || []).length });
       }
 
+      // Broadcast replies: GET /api/bots/broadcast-replies?service_key=<key>
+      // Lists member replies to the official OrthodoxConnect account.
+      if (url.pathname === '/api/bots/broadcast-replies' && request.method === 'GET') {
+        if (!memberListKeyMatches(env, url.searchParams.get('service_key'))) {
+          return jsonResponse({ success: false, error: 'forbidden' }, 403);
+        }
+        if (!env.DB) return jsonResponse({ success: false, error: 'no db' }, 500);
+        const { results } = await env.DB.prepare(
+          `SELECT m.id, m.sender_id, m.sender_name, m.content, m.created_at, p.full_name AS profile_name
+           FROM messages m LEFT JOIN profiles p ON p.id = m.sender_id
+           WHERE m.receiver_id = 'bot-orthodoxconnect'
+           ORDER BY m.created_at DESC LIMIT 100`
+        ).all<any>().catch(() => ({ results: [] }));
+        return jsonResponse({ success: true, replies: results || [], count: (results || []).length });
+      }
+
       // News source health check: GET /api/bots/news-preview?service_key=<key>
       // returns what the News bot's feed fetch currently parses (no posting).
       if (url.pathname === '/api/bots/news-preview' && request.method === 'GET') {

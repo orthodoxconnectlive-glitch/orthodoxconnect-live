@@ -5,12 +5,6 @@
  * Live Streams, Moderation Reports, Notifications, Bunny Stream, and Books Library.
  */
 
-// Worker build tag (Hany, 2026-11-20): bump this string on every worker-logic
-// push. Returned by /api/fcm-tokens/status so anyone can tell WHICH worker
-// build is actually live — deploys lag, and three "fixes" were misjudged
-// because a test ran on the previous build. Never guess the deploy again.
-const WORKER_BUILD = 'fcm-log-v3';
-
 import {
   getTodayCommemoration,
   getFastingInfo,
@@ -1036,32 +1030,17 @@ async function sendWebPush(env: Env, sub: { endpoint: string; p256dh: string; au
 // Web Push delivery to the browser registration was declared failed
 // 2026-10-31, so the native app uses Firebase Cloud Messaging directly:
 // FCM talks straight to the app even when it is closed, no browser SW.
-// FCM send log (Hany, 2026-11-20): every server-side FCM send attempt is
-// recorded in D1 so the phone can show what the SERVER did — the worker
-// logs are the only other place this lives, and they need a dashboard
-// sign-in. Table is created inline (like fcm_tokens in the POST handler)
-// because ensureD1Tables' fast path skips slow-path migrations on a
-// fully-migrated database. Never throws: logging must never break a send.
-async function logFcmSend(env: Env, recipientId: string, status: string, detail: string): Promise<void> {
-  try {
-    if (!env.DB) return;
-    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS fcm_send_log ( id TEXT PRIMARY KEY, recipient_id TEXT NOT NULL, status TEXT NOT NULL, detail TEXT DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')) )`).run();
-    const id = (globalThis as any).crypto?.randomUUID ? (globalThis as any).crypto.randomUUID() : String(Date.now()) + '-' + Math.random().toString(36).slice(2);
-    await env.DB.prepare('INSERT INTO fcm_send_log (id, recipient_id, status, detail, created_at) VALUES (?, ?, ?, ?, ?)').bind(id, String(recipientId || ''), String(status || ''), String(detail || '').slice(0, 200), new Date().toISOString()).run();
-  } catch (e) { /* logging is best-effort only */ }
-}
-
 // Gated on env.FCM_SERVICE_ACCOUNT_JSON (a Firebase service-account JSON,
-// set as a Runtime secret in the Cloudflare dashboard, never in the repo). Without it, this returns
+// supplied via Secure Vault, never in the repo). Without it, this returns
 // false and message sending is unaffected (Web Push still runs first).
 // FCM HTTP v1: OAuth2 JWT (RS256) -> access token -> messages:send.
-async function sendFcmPush(env: Env, fcmToken: string, payload: any, recipientId?: string): Promise<boolean> {
+async function sendFcmPush(env: Env, fcmToken: string, payload: any): Promise<boolean> {
   try {
     const saRaw = String((env as any).FCM_SERVICE_ACCOUNT_JSON || '').trim();
-    if (!saRaw || !fcmToken) { await logFcmSend(env, recipientId || '', 'no-service-account', !saRaw ? 'FCM_SERVICE_ACCOUNT_JSON missing' : 'no token'); return false; }
+    if (!saRaw || !fcmToken) return false;
     let sa: any;
-    try { sa = JSON.parse(saRaw); } catch (e) { console.warn('[fcm] bad service account JSON'); await logFcmSend(env, recipientId || '', 'bad-service-account', 'service account JSON does not parse'); return false; }
-    if (!sa.project_id || !sa.client_email || !sa.private_key) { await logFcmSend(env, recipientId || '', 'bad-service-account', 'service account missing project_id, client_email or private_key'); return false; }
+    try { sa = JSON.parse(saRaw); } catch (e) { console.warn('[fcm] bad service account JSON'); return false; }
+    if (!sa.project_id || !sa.client_email || !sa.private_key) return false;
     const now = Math.floor(Date.now() / 1000);
     const enc = new TextEncoder();
     const headerB64 = b64uEncode(enc.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
@@ -1072,22 +1051,19 @@ async function sendFcmPush(env: Env, fcmToken: string, payload: any, recipientId
     const sig = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', privKey, enc.encode(headerB64 + '.' + claimsB64)));
     const jwt = headerB64 + '.' + claimsB64 + '.' + b64uEncode(sig);
     const tokRes = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=' + encodeURIComponent(jwt) });
-    if (!tokRes.ok) { console.warn('[fcm] token exchange failed:', tokRes.status); await logFcmSend(env, recipientId || '', 'exchange-failed', 'HTTP ' + tokRes.status); return false; }
+    if (!tokRes.ok) { console.warn('[fcm] token exchange failed:', tokRes.status); return false; }
     const tokJson: any = await tokRes.json().catch(() => ({}));
-    if (!tokJson.access_token) { await logFcmSend(env, recipientId || '', 'exchange-failed', 'no access_token'); return false; }
-    const msgRes = await fetch('https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(sa.project_id) + '/messages:send', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tokJson.access_token }, body: JSON.stringify({ message: { token: fcmToken, android: { priority: 'high' }, notification: { title: payload.title || 'OrthodoxConnect', body: payload.body || '' }, data: { url: String((payload.data && payload.data.url) || '/'), type: 'message', senderId: String((payload.data && payload.data.senderId) || '') } } }) });
+    if (!tokJson.access_token) return false;
+    const msgRes = await fetch('https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(sa.project_id) + '/messages:send', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tokJson.access_token }, body: JSON.stringify({ message: { token: fcmToken, notification: { title: payload.title || 'OrthodoxConnect', body: payload.body || '' }, data: { url: String((payload.data && payload.data.url) || '/'), type: 'message', senderId: String((payload.data && payload.data.senderId) || '') } } }) });
     if (!msgRes.ok) {
       const body = await msgRes.text().catch(() => '');
       console.warn('[fcm] send failed:', msgRes.status, body.slice(0, 200));
-      await logFcmSend(env, recipientId || '', 'send-failed-' + msgRes.status, body.slice(0, 200));
       if (msgRes.status === 404) { try { await env.DB.prepare('DELETE FROM fcm_tokens WHERE token = ?').bind(fcmToken).run(); } catch (e) {} }
       return false;
     }
-    await logFcmSend(env, recipientId || '', 'sent', '');
     return true;
   } catch (e) {
     console.warn('[fcm] send failed:', (e as any)?.message || e);
-    await logFcmSend(env, recipientId || '', 'error', String((e as any)?.message || e).slice(0, 200));
     return false;
   }
 }
@@ -3007,6 +2983,78 @@ export default {
         return jsonResponse({ success: true, post_id: postId });
       }
 
+      // Admin broadcast message: POST /api/bots/broadcast-message?service_key=<key>
+      // Sends one Messenger message from the official OrthodoxConnect account
+      // to every member (chunked by offset/limit; idempotent per campaign_id).
+      if (url.pathname === '/api/bots/broadcast-message' && request.method === 'POST') {
+        if (!memberListKeyMatches(env, url.searchParams.get('service_key'))) {
+          return jsonResponse({ success: false, error: 'forbidden' }, 403);
+        }
+        if (!env.DB) return jsonResponse({ success: false, error: 'no db' }, 500);
+        const body: any = await request.json().catch(() => ({}));
+        const campaignId = String(body.campaign_id || '').trim();
+        const content = String(body.content || '').trim();
+        const offset = Math.max(0, parseInt(body.offset || '0', 10) || 0);
+        const limit = Math.min(100, Math.max(1, parseInt(body.limit || '50', 10) || 50));
+        if (!campaignId || !content) {
+          return jsonResponse({ success: false, error: 'campaign_id and content required' }, 400);
+        }
+        const senderId = 'bot-orthodoxconnect';
+        const senderName = 'OrthodoxConnect';
+        try {
+          await env.DB.prepare(
+            `INSERT INTO profiles (id, email, full_name, parish, bio, avatar_url, role, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'user', datetime('now'), datetime('now'))
+             ON CONFLICT(id) DO UPDATE SET full_name = excluded.full_name, avatar_url = excluded.avatar_url, updated_at = datetime('now')`
+          ).bind(senderId, senderId + '@orthodoxconnect.bot', senderName, 'OrthodoxConnect', 'Official OrthodoxConnect account', 'https://orthodoxconnect.live/launchericon-512x512.png').run();
+        } catch (e) { /* profile ensure is best-effort */ }
+        const totalRow: any = await env.DB.prepare(
+          "SELECT COUNT(*) AS c FROM profiles WHERE COALESCE(is_banned,0) = 0 AND id NOT LIKE 'bot-%'"
+        ).first().catch(() => null);
+        const total = totalRow ? Number(totalRow.c) : 0;
+        const { results } = await env.DB.prepare(
+          "SELECT id FROM profiles WHERE COALESCE(is_banned,0) = 0 AND id NOT LIKE 'bot-%' ORDER BY created_at ASC LIMIT ? OFFSET ?"
+        ).bind(limit, offset).all<any>();
+        const nowIso = new Date().toISOString();
+        let sent = 0;
+        for (const row of results || []) {
+          const receiverId = String(row.id);
+          const msgId = `bcast-${campaignId}-${receiverId}`;
+          const ins: any = await env.DB.prepare(
+            `INSERT OR IGNORE INTO messages (id, sender_id, sender_name, receiver_id, content, image_url, video_url, audio_url, is_read, created_at)
+             VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, 0, ?)`
+          ).bind(msgId, senderId, senderName, receiverId, content, nowIso).run().catch(() => null);
+          const inserted = ins && ins.meta && Number(ins.meta.changes || 0) > 0;
+          if (!inserted) continue;
+          sent++;
+          try {
+            const strippedReceiver = receiverId.replace(/^auth-/, '');
+            const pushPayload = {
+              type: 'message',
+              title: `💬 ${senderName}`,
+              body: content.slice(0, 120),
+              icon: 'https://orthodoxconnect.live/launchericon-512x512.png',
+              data: { url: '/', notifType: 'message', senderId },
+            };
+            const { results: subs } = await env.DB.prepare(
+              'SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ? OR user_id = ?'
+            ).bind(receiverId, strippedReceiver).all<any>().catch(() => ({ results: [] }));
+            const seen = new Set<string>();
+            for (const sub of subs || []) {
+              if (sub && sub.endpoint && sub.p256dh && sub.auth && !seen.has(sub.endpoint)) {
+                seen.add(sub.endpoint);
+                await sendWebPush(env, { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth }, pushPayload);
+              }
+            }
+            const fcmRows: any = await env.DB.prepare('SELECT token FROM fcm_tokens WHERE user_id = ? OR user_id = ?').bind(receiverId, strippedReceiver).all().catch(() => ({ results: [] }));
+            for (const r of ((fcmRows && fcmRows.results) || []) as any[]) {
+              if (r && r.token) await sendFcmPush(env, String(r.token), pushPayload);
+            }
+          } catch (e) { /* push is best-effort */ }
+        }
+        return jsonResponse({ success: true, sent, chunk: (results || []).length, offset, total, next_offset: offset + (results || []).length });
+      }
+
       // News source health check: GET /api/bots/news-preview?service_key=<key>
       // returns what the News bot's feed fetch currently parses (no posting).
       if (url.pathname === '/api/bots/news-preview' && request.method === 'GET') {
@@ -3206,26 +3254,6 @@ export default {
       // Native FCM tokens (2026-11-01): register/delete, authenticated, own user only.
       // Self-healing CREATE TABLE: ensureD1Tables fast-path skips migrations on
       // fully-migrated databases, so this endpoint creates the table itself.
-      // Push diagnostics: GET /api/fcm-tokens/status — does THIS signed-in user
-      // have any FCM token stored? Authenticated; returns only a count, never
-      // token values. Powers the Settings → Notifications check (Hany, 2026-11-20).
-      if (url.pathname === '/api/fcm-tokens/status' && request.method === 'GET' && env.DB) {
-        const authS = await getAuthIdentity(request, env);
-        if (!authS.id) return jsonResponse({ success: false, error: 'Authentication required.' }, 401);
-        const strippedS = String(authS.id).replace(/^auth-/, '');
-        const row: any = await env.DB.prepare('SELECT COUNT(*) as n FROM fcm_tokens WHERE user_id = ? OR user_id = ?').bind(authS.id, strippedS).first().catch(() => null);
-        const count = Number((row && row.n) || 0);
-        // Last server-side FCM send attempt for this user (Hany, 2026-11-20):
-        // the phone shows it so the server's half of a failed delivery is
-        // visible without the Cloudflare dashboard. Null when no send logged.
-        let lastSend: any = null;
-        try {
-          const lr: any = await env.DB.prepare('SELECT status, detail, created_at FROM fcm_send_log WHERE recipient_id = ? OR recipient_id = ? ORDER BY created_at DESC LIMIT 1').bind(authS.id, strippedS).first().catch(() => null);
-          if (lr) lastSend = { status: String(lr.status || ''), detail: String(lr.detail || ''), at: String(lr.created_at || '') };
-        } catch (e) { /* table missing until the first logged send */ }
-        return jsonResponse({ success: true, registered: count > 0, count, lastSend, workerBuild: WORKER_BUILD });
-      }
-
       if (url.pathname === '/api/fcm-tokens' && env.DB) {
         if (request.method === 'POST') {
           const body: any = await request.json().catch(() => ({}));
@@ -4227,67 +4255,49 @@ export default {
           // Chat push (Hany 2026-09-21): a chat message used to be saved but never
           // pushed, so the receiver's phone stayed silent with the app closed.
           // Wake their subscribed devices with a "new message" notification.
-          // ROOT CAUSE (2026-11-20): the FCM send sat INSIDE the Web Push try
-          // block, after a SELECT from push_subscriptions — a table that only
-          // exists in the giant multi-statement db.exec(), which fails in
-          // production ("incomplete input"), so the table was never created
-          // and the SELECT threw "no such table" on EVERY message send,
-          // jumping to the outer catch before FCM ever ran. The 201 still
-          // returned, so nothing looked broken. FCM now runs in its OWN
-          // block, independent of Web Push, and the table self-creates.
-          let fcmPushOutcome: any = null;
           if (env.DB && receiverId) {
-            const strippedReceiver = String(receiverId).replace(/^auth-/, '');
-            const preview = content
-              ? String(content).slice(0, 120)
-              : imageUrl ? '📷 Sent a photo' : videoUrl ? '🎬 Sent a video' : audioUrl ? '🎤 Sent a voice message' : 'Sent you a message';
-            const pushPayload = {
-              type: 'message',
-              title: `💬 ${senderName || 'New message'}`,
-              body: preview,
-              icon: 'https://orthodoxconnect.live/launchericon-512x512.png',
-              data: { url: '/', notifType: 'message', senderId },
-            };
-            // Web Push: independent try/catch — a broken web path must never block FCM.
             try {
-              await env.DB.prepare(`CREATE TABLE IF NOT EXISTS push_subscriptions ( user_id TEXT, endpoint TEXT PRIMARY KEY, p256dh TEXT, auth TEXT, created_at TEXT DEFAULT (datetime('now')) )`).run();
+              // Match subscriptions on both raw and auth--stripped user ID formats
+              const strippedReceiver = String(receiverId).replace(/^auth-/, '');
               const { results } = await env.DB.prepare(
                 'SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ? OR user_id = ?'
               ).bind(receiverId, strippedReceiver).all();
               const subs = results || [];
-              const seen = new Set<string>();
-              for (const s of subs as any[]) {
-                if (s && s.endpoint && s.p256dh && s.auth && !seen.has(s.endpoint)) {
-                  seen.add(s.endpoint);
-                  await sendWebPush(env, { endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth }, pushPayload);
+              if (subs.length > 0) {
+                const preview = content
+                  ? String(content).slice(0, 120)
+                  : imageUrl ? '📷 Sent a photo' : videoUrl ? '🎬 Sent a video' : audioUrl ? '🎤 Sent a voice message' : 'Sent you a message';
+                const pushPayload = {
+                  type: 'message',
+                  title: `💬 ${senderName || 'New message'}`,
+                  body: preview,
+                  icon: 'https://orthodoxconnect.live/launchericon-512x512.png',
+                  data: { url: '/', notifType: 'message', senderId },
+                };
+                const seen = new Set<string>();
+                for (const s of subs as any[]) {
+                  if (s && s.endpoint && s.p256dh && s.auth && !seen.has(s.endpoint)) {
+                    seen.add(s.endpoint);
+                    await sendWebPush(env, { endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth }, pushPayload);
+                  }
                 }
+                // Native FCM (2026-11-01, restored 2026-11-15): same message, straight to the
+                // native app even when closed. Isolated try/catch — an FCM
+                // failure must never break the Web Push path above, and
+                // sendFcmPush itself no-ops without a service account.
+                try {
+                  const fcmRows: any = await env.DB.prepare('SELECT token FROM fcm_tokens WHERE user_id = ? OR user_id = ?').bind(receiverId, strippedReceiver).all().catch(() => ({ results: [] }));
+                  for (const r of ((fcmRows && fcmRows.results) || []) as any[]) {
+                    if (r && r.token) await sendFcmPush(env, String(r.token), pushPayload);
+                  }
+                } catch (e) { console.warn('[push] FCM message push failed:', (e as any)?.message || e); }
               }
-            } catch (e) { console.warn('[push] chat message web push failed:', (e as any)?.message || e); }
-            // Native FCM (2026-11-01, restored 2026-11-15): same message, straight to the
-            // native app even when closed. Fully independent of Web Push above.
-            // The push outcome is returned in the 201 response (Hany, 2026-11-20)
-            // so the SENDER can see what the server did — no phone needed.
-            const fcmPush: any = { attempted: 0, sent: 0, failed: 0, detail: '' };
-            try {
-              const fcmRows: any = await env.DB.prepare('SELECT token FROM fcm_tokens WHERE user_id = ? OR user_id = ?').bind(receiverId, strippedReceiver).all().catch(() => ({ results: [] }));
-              const fcmList = ((fcmRows && fcmRows.results) || []) as any[];
-              fcmPush.attempted = fcmList.length;
-              if (fcmList.length === 0) { fcmPush.detail = 'no-tokens'; await logFcmSend(env, receiverId, 'no-tokens', '0 tokens in fcm_tokens'); }
-              for (const r of fcmList) {
-                if (r && r.token) {
-                  const ok = await sendFcmPush(env, String(r.token), pushPayload, receiverId);
-                  if (ok) fcmPush.sent++; else { fcmPush.failed++; if (!fcmPush.detail) fcmPush.detail = 'send failed (see Last send from server)'; }
-                }
-              }
-            } catch (e) { console.warn('[push] FCM message push failed:', (e as any)?.message || e); fcmPush.detail = String((e as any)?.message || e).slice(0, 200); await logFcmSend(env, receiverId, 'error', fcmPush.detail); }
-            fcmPushOutcome = fcmPush;
+            } catch (e) { console.warn('[push] chat message push failed:', (e as any)?.message || e); }
           }
 
           return jsonResponse({
             success: true,
             message: { id, sender_id: senderId, sender_name: senderName, receiver_id: receiverId, content, image_url: imageUrl, video_url: videoUrl, audio_url: audioUrl, created_at: createdAt },
-            push: fcmPushOutcome,
-            workerBuild: WORKER_BUILD,
           }, 201);
         }
         // Mark messages as read: PATCH /api/messages with { reader_id, partner_id }
@@ -8159,10 +8169,6 @@ export default {
           if (!userId || !endpoint || !p256dh || !auth) {
             return jsonResponse({ success: false, error: 'user_id, endpoint, p256dh and auth are required' }, 400);
           }
-          // Self-create: push_subscriptions only exists in the giant
-          // multi-statement db.exec(), which fails in production, so the
-          // table was never created and every subscribe INSERT failed.
-          await env.DB.prepare(`CREATE TABLE IF NOT EXISTS push_subscriptions ( user_id TEXT, endpoint TEXT PRIMARY KEY, p256dh TEXT, auth TEXT, created_at TEXT DEFAULT (datetime('now')) )`).run();
           await env.DB.prepare(
             'INSERT OR REPLACE INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)'
           ).bind(userId, endpoint, p256dh, auth, new Date().toISOString()).run();

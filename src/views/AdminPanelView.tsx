@@ -15,6 +15,7 @@ import {
   CheckCircle,
   Church,
   Settings,
+  MessageSquare,
 } from 'lucide-react';
 import { UserProfile, UserRole, ContentReport, ModerationAuditLog } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -35,16 +36,26 @@ import { deletePost, deleteUserApi } from '../utils/posts';
 
 interface AdminPanelViewProps {
   onSelectUser?: (user: { id?: string; name: string; avatar?: string; parish?: string; role?: string }) => void;
-  initialTab?: 'users' | 'clergy' | 'reports' | 'audit' | 'settings';
+  initialTab?: 'users' | 'clergy' | 'reports' | 'audit' | 'settings' | 'replies';
 }
 
 export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ onSelectUser, initialTab }) => {
   const { profile } = useAuth();
   const { t } = useTheme();
 
-  const [activeTab, setActiveTab] = useState<'users' | 'clergy' | 'reports' | 'audit' | 'settings'>(initialTab || 'users');
+  const [activeTab, setActiveTab] = useState<'users' | 'clergy' | 'reports' | 'audit' | 'settings' | 'replies'>(initialTab || 'users');
   const [reportsList, setReportsList] = useState<ContentReport[]>([]);
   const [auditLogs, setAuditLogs] = useState<ModerationAuditLog[]>([]);
+  const [broadcastReplies, setBroadcastReplies] = useState<any[]>([]);
+  const [repliesLoading, setRepliesLoading] = useState(false);
+  useEffect(() => {
+    if (activeTab !== 'replies') return;
+    setRepliesLoading(true);
+    apiFetch<{ replies: any[] }>('/api/admin/broadcast-replies')
+      .then((d) => setBroadcastReplies(d.replies || []))
+      .catch(() => setBroadcastReplies([]))
+      .finally(() => setRepliesLoading(false));
+  }, [activeTab]);
   const [userStatuses, setUserStatuses] = useState<Record<string, { warningCount: number; isBanned: boolean }>>({});
 
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
@@ -767,7 +778,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ onSelectUser, in
     <div className="space-y-6 relative">
       {/* Toast Feedback Banner */}
       {toastMessage && (
-        <div className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] right-6 z-50 px-4 py-2.5 rounded-2xl bg-[#1c1611] border border-(--ln-gold) text-[#f5ebd9] font-serif font-bold text-xs shadow-2xl flex items-center gap-2 animate-bounce">
+        <div className="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-2xl bg-[#1c1611] border border-(--ln-gold) text-[#f5ebd9] font-serif font-bold text-xs shadow-2xl flex items-center gap-2 animate-bounce">
           <CheckCircle className="w-4 h-4 text-(--ac-gold-tx)" />
           <span>{toastMessage}</span>
         </div>
@@ -899,6 +910,18 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ onSelectUser, in
         >
           <Clock className="w-4 h-4" />
           <span>{t('adminTabAudit')} ({auditLogs.length})</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('replies')}
+          className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 shrink-0 whitespace-nowrap ${
+            activeTab === 'replies'
+              ? 'bg-(--ac-bright) text-white shadow-md'
+              : 'bg-(--bg-card-hi) text-(--tx-soft) hover:bg-(--bg-inset)'
+          }`}
+        >
+          <MessageSquare className="w-4 h-4" />
+          <span>Replies</span>
         </button>
 
         <button
@@ -1122,6 +1145,33 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ onSelectUser, in
       )}
 
       {/* TAB 5: SETTINGS - Church management & admin tools */}
+      {activeTab === 'replies' && (
+        <div className="bg-(--bg-card-hi) border border-(--ln-bright)/30 rounded-2xl p-5 shadow-xl space-y-4">
+          <h3 className="font-serif font-bold text-lg text-(--tx-head) flex items-center gap-2">
+            <MessageSquare className="w-5 h-5 text-(--ac-bright-tx)" />
+            <span>Replies to OrthodoxConnect ({broadcastReplies.length})</span>
+          </h3>
+          {repliesLoading ? (
+            <p className="text-sm text-(--tx-soft)">Loading replies…</p>
+          ) : broadcastReplies.length === 0 ? (
+            <p className="text-sm text-(--tx-soft)">No replies yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {broadcastReplies.map((r) => (
+                <div key={r.id} className="flex items-start gap-3 p-3 rounded-xl bg-(--bg-inset)">
+                  <img src={r.sender_avatar || 'https://orthodoxconnect.live/launchericon-512x512.png'} alt="" loading="lazy" className="w-10 h-10 rounded-full object-cover shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-(--tx-head)">{r.profile_name || r.sender_name || 'Member'}</p>
+                    <p className="text-sm text-(--tx-soft) whitespace-pre-wrap break-words">{r.content}</p>
+                    <p className="text-[11px] text-(--tx-soft) mt-1">{new Date(r.created_at).toLocaleString()}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {activeTab === 'settings' && (
         <div className="space-y-4">
       {/* US Churches one-tap import */}

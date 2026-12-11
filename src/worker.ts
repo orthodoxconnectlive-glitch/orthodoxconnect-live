@@ -3071,6 +3071,22 @@ export default {
         return jsonResponse({ success: true, replies: results || [], count: (results || []).length });
       }
 
+      // Admin view of broadcast replies: GET /api/admin/broadcast-replies
+      if (url.pathname === '/api/admin/broadcast-replies' && request.method === 'GET') {
+        const authAdmin = await getAuthIdentity(request, env);
+        if (!authAdmin.id || !authAdmin.isAdmin) {
+          return jsonResponse({ success: false, error: 'Admin only.' }, 403);
+        }
+        if (!env.DB) return jsonResponse({ success: false, error: 'no db' }, 500);
+        const { results } = await env.DB.prepare(
+          `SELECT m.id, m.sender_id, m.sender_name, m.content, m.created_at, p.full_name AS profile_name, p.avatar_url AS sender_avatar
+           FROM messages m LEFT JOIN profiles p ON p.id = m.sender_id
+           WHERE m.receiver_id = 'bot-orthodoxconnect'
+           ORDER BY m.created_at DESC LIMIT 200`
+        ).all<any>().catch(() => ({ results: [] }));
+        return jsonResponse({ success: true, replies: results || [], count: (results || []).length });
+      }
+
       // News source health check: GET /api/bots/news-preview?service_key=<key>
       // returns what the News bot's feed fetch currently parses (no posting).
       if (url.pathname === '/api/bots/news-preview' && request.method === 'GET') {

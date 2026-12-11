@@ -154,7 +154,13 @@ export const MessengerView: React.FC<MessengerViewProps> = ({ initialContactId, 
     }
   };
 
-  const [contactsList, setContactsList] = useState<ChatContact[]>(CONTACTS);
+  const [contactsList, setContactsList] = useState<ChatContact[]>(() => {
+    try {
+      const raw = localStorage.getItem('oc_messenger_contacts_v1');
+      if (raw) { const parsed = JSON.parse(raw); if (Array.isArray(parsed)) return parsed; }
+    } catch (e) { /* ignore */ }
+    return CONTACTS;
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTheme, setActiveTheme] = useState(() => {
     try {
@@ -197,16 +203,16 @@ export const MessengerView: React.FC<MessengerViewProps> = ({ initialContactId, 
   useEffect(() => {
     async function loadRealContacts() {
       try {
-        // 1. Fetch profiles table with full_name and parish from Cloudflare D1
-        const profilesData = await profilesApi.getAll(undefined, profile?.id);
-
-        // 2. Fetch active messages to identify contacts user has chatted with,
-        // tracking the most recent message time per partner for sorting
+        // Fetch profiles + messages in parallel (was sequential: the chat
+        // list waited for both round trips one after another).
         const activePartnerIds = new Set<string>();
         const lastMessageTime = new Map<string, number>();
+        const myCleanId = profile?.id ? profile.id.replace(/^auth-/, '') : '';
+        const [profilesData, msgsData] = await Promise.all([
+          profilesApi.getAll(undefined, profile?.id),
+          profile?.id ? messagesApi.getConversation(myCleanId).catch(() => []) : Promise.resolve([]),
+        ]);
         if (profile?.id) {
-          const myCleanId = profile.id.replace(/^auth-/, '');
-          const msgsData = await messagesApi.getConversation(myCleanId);
 
           if (msgsData && Array.isArray(msgsData)) {
             msgsData.forEach((m: any) => {
@@ -251,6 +257,7 @@ export const MessengerView: React.FC<MessengerViewProps> = ({ initialContactId, 
           });
 
           setContactsList(mapped);
+          try { localStorage.setItem('oc_messenger_contacts_v1', JSON.stringify(mapped.slice(0, 400))); } catch (e) { /* ignore */ }
 
           if (mapped.length > 0) {
             setActiveContact((curr) => {
@@ -753,7 +760,7 @@ export const MessengerView: React.FC<MessengerViewProps> = ({ initialContactId, 
   const activeContactsStories = contactsList.filter((c) => c.isOnline);
 
   return (
-    <div className="bg-white dark:bg-[#18191a] text-gray-900 dark:text-gray-100 rounded-2xl md:rounded-3xl shadow-2xl border border-gray-200 dark:border-zinc-800 overflow-hidden flex flex-col md:flex-row h-[calc(100dvh-6rem)] md:h-[700px] font-sans transition-colors">
+    <div className="bg-white dark:bg-[#18191a] text-gray-900 dark:text-gray-100 rounded-2xl md:rounded-3xl shadow-2xl border border-gray-200 dark:border-zinc-800 overflow-hidden flex flex-col md:flex-row h-[calc(100vh-6rem)] md:h-[700px] font-sans transition-colors">
       {/* Hidden File Picker Inputs */}
       <input ref={imageInputRef} type="file" accept="image/*" onChange={handleImageSelect} className="hidden" />
       <input ref={videoInputRef} type="file" accept="video/*" onChange={handleVideoSelect} className="hidden" />
@@ -855,6 +862,7 @@ export const MessengerView: React.FC<MessengerViewProps> = ({ initialContactId, 
                 (c.username && c.username.toLowerCase().includes(searchQuery.toLowerCase())) ||
                 c.parish.toLowerCase().includes(searchQuery.toLowerCase())
             )
+            .slice(0, searchQuery ? 400 : 60)
             .map((contact, idx) => {
               const isActive = activeContact ? contact.id === activeContact.id : false;
 
@@ -872,6 +880,7 @@ export const MessengerView: React.FC<MessengerViewProps> = ({ initialContactId, 
                     <img
                       src={contact.avatar}
                       alt={contact.name}
+                      loading="lazy"
                       className="w-12 h-12 rounded-full object-cover"
                     />
                     {contact.isOnline && (

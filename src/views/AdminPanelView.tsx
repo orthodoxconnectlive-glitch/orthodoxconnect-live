@@ -47,6 +47,20 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ onSelectUser, in
   const [reportsList, setReportsList] = useState<ContentReport[]>([]);
   const [auditLogs, setAuditLogs] = useState<ModerationAuditLog[]>([]);
   const [broadcastReplies, setBroadcastReplies] = useState<any[]>([]);
+  const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
+  const [answerSent, setAnswerSent] = useState<Record<string, boolean>>({});
+  const sendBroadcastAnswer = async (receiverId: string) => {
+    const content = (answerDrafts[receiverId] || '').trim();
+    if (!content) return;
+    try {
+      await apiFetch('/api/admin/broadcast-reply', {
+        method: 'POST',
+        body: JSON.stringify({ receiver_id: receiverId, content }),
+      });
+      setAnswerDrafts((prev) => ({ ...prev, [receiverId]: '' }));
+      setAnswerSent((prev) => ({ ...prev, [receiverId]: true }));
+    } catch (e) { /* keep draft so he can retry */ }
+  };
   const [repliesLoading, setRepliesLoading] = useState(false);
   useEffect(() => {
     if (activeTab !== 'replies') return;
@@ -1164,6 +1178,22 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ onSelectUser, in
                     <p className="text-sm font-bold text-(--tx-head)">{r.profile_name || r.sender_name || 'Member'}</p>
                     <p className="text-sm text-(--tx-soft) whitespace-pre-wrap break-words">{r.content}</p>
                     <p className="text-[11px] text-(--tx-soft) mt-1">{new Date(r.created_at).toLocaleString()}</p>
+                    <div className="flex gap-2 mt-2">
+                      <input
+                        value={answerDrafts[r.sender_id] || ''}
+                        onChange={(e) => setAnswerDrafts((prev) => ({ ...prev, [r.sender_id]: e.target.value }))}
+                        onKeyDown={(e) => { if (e.key === 'Enter') sendBroadcastAnswer(r.sender_id); }}
+                        placeholder="Answer as OrthodoxConnect…"
+                        className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-(--bg-card-hi) border border-(--ln-bright)/30 text-sm text-(--tx-head) outline-none"
+                      />
+                      <button
+                        onClick={() => sendBroadcastAnswer(r.sender_id)}
+                        className="px-4 py-2 rounded-xl bg-(--ac-bright) text-white text-xs font-bold cursor-pointer shrink-0"
+                      >
+                        Send
+                      </button>
+                    </div>
+                    {answerSent[r.sender_id] && <p className="text-[11px] text-emerald-500 mt-1">Sent ✓</p>}
                   </div>
                 </div>
               ))}

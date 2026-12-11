@@ -3087,6 +3087,54 @@ export default {
         return jsonResponse({ success: true, replies: results || [], count: (results || []).length });
       }
 
+      // Admin answers a broadcast reply as OrthodoxConnect:
+      // POST /api/admin/broadcast-reply { receiver_id, content }
+      if (url.pathname === '/api/admin/broadcast-reply' && request.method === 'POST') {
+        const authAdmin = await getAuthIdentity(request, env);
+        if (!authAdmin.id || !authAdmin.isAdmin) {
+          return jsonResponse({ success: false, error: 'Admin only.' }, 403);
+        }
+        if (!env.DB) return jsonResponse({ success: false, error: 'no db' }, 500);
+        const body: any = await request.json().catch(() => ({}));
+        const receiverId = String(body.receiver_id || '').trim();
+        const content = String(body.content || '').trim();
+        if (!receiverId || !content) {
+          return jsonResponse({ success: false, error: 'receiver_id and content required' }, 400);
+        }
+        const senderId = 'bot-orthodoxconnect';
+        const senderName = 'OrthodoxConnect';
+        const msgId = `bcast-reply-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        await env.DB.prepare(
+          `INSERT INTO messages (id, sender_id, sender_name, receiver_id, content, image_url, video_url, audio_url, is_read, created_at)
+           VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, 0, ?)`
+        ).bind(msgId, senderId, senderName, receiverId, content, new Date().toISOString()).run();
+        try {
+          const strippedReceiver = receiverId.replace(/^auth-/, '');
+          const pushPayload = {
+            type: 'message',
+            title: `💬 ${senderName}`,
+            body: content.slice(0, 120),
+            icon: 'https://orthodoxconnect.live/launchericon-512x512.png',
+            data: { url: '/', notifType: 'message', senderId },
+          };
+          const { results: subs } = await env.DB.prepare(
+            'SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ? OR user_id = ?'
+          ).bind(receiverId, strippedReceiver).all<any>().catch(() => ({ results: [] }));
+          const seen = new Set<string>();
+          for (const sub of subs || []) {
+            if (sub && sub.endpoint && sub.p256dh && sub.auth && !seen.has(sub.endpoint)) {
+              seen.add(sub.endpoint);
+              await sendWebPush(env, { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth }, pushPayload);
+            }
+          }
+          const fcmRows: any = await env.DB.prepare('SELECT token FROM fcm_tokens WHERE user_id = ? OR user_id = ?').bind(receiverId, strippedReceiver).all().catch(() => ({ results: [] }));
+          for (const r of ((fcmRows && fcmRows.results) || []) as any[]) {
+            if (r && r.token) await sendFcmPush(env, String(r.token), pushPayload);
+          }
+        } catch (e) { /* push is best-effort */ }
+        return jsonResponse({ success: true, id: msgId });
+      }
+
       // News source health check: GET /api/bots/news-preview?service_key=<key>
       // returns what the News bot's feed fetch currently parses (no posting).
       if (url.pathname === '/api/bots/news-preview' && request.method === 'GET') {

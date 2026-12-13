@@ -40,7 +40,6 @@ import type { SearchProfile } from './GlobalSearch';
 import type { UserProfileData } from '../views/ProfileView';
 import { loadNotifications, markNotificationAsRead, markAllNotificationsAsRead, markNotificationIdsAsRead } from '../utils/notifications';
 import { getTodayLiturgicalDay } from '../data/liturgical';
-import { isNativeApp } from '../utils/nativePush';
 
 interface NavbarProps {
   onOpenInvite: () => void;
@@ -61,10 +60,6 @@ const KidsTabIcon: React.FC<{ className?: string }> = ({ className }) => (
   </span>
 );
 
-// The web top bar shows the St George icon (the page account's avatar).
-// On the native app show the same icon, so app and web look identical (Hany, 2026-11-19).
-const NATIVE_TOP_AVATAR = 'https://orthodoxconnect.live/profile-avatar/9e63fd72-f7c1-4748-b463-1137b469c7f5';
-
 export const Navbar: React.FC<NavbarProps> = ({
   onOpenInvite,
   onOpenEditProfile,
@@ -74,7 +69,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenChurch,
 }) => {
   const { profile, signOut, openAuthModal } = useAuth();
-  const topAvatarUrl = isNativeApp() ? NATIVE_TOP_AVATAR : profile?.avatar_url;
   const { theme, setTheme, language, setLanguage, t } = useTheme();
 
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
@@ -180,6 +174,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     // FIX 2026-11-13: the phone drawer is a SEPARATE list from the PC sidebar —
     // Family Cases was added to Sidebar.tsx only, so phones never saw it.
     { id: 'familyCases', label: language === 'ar' ? 'قضايا الأسرة' : 'Family Cases', icon: HeartHandshake, color: 'text-rose-700 dark:text-rose-300', bg: 'bg-rose-100 dark:bg-rose-900/30' },
+    { id: 'world', label: language === 'ar' ? 'سكان العالم' : 'World Population', icon: Globe, color: 'text-sky-700 dark:text-sky-300', bg: 'bg-sky-100 dark:bg-sky-900/30' },
     { id: 'settings', label: language === 'ar' ? 'الإعدادات' : 'Settings', icon: Settings, color: 'text-stone-600 dark:text-stone-300', bg: 'bg-stone-100 dark:bg-stone-800/40' },
   ];
 
@@ -210,7 +205,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-(--bg-soft) dark:bg-[#120e0b] border-b-2 border-(--ln-gold) dark:border-[#8b6b4a] text-(--tx-strong) dark:text-[#f5ebd9] shadow-md pt-[env(safe-area-inset-top)]">
+      <header className="sticky top-0 z-40 bg-(--bg-soft) dark:bg-[#120e0b] border-b-2 border-(--ln-gold) dark:border-[#8b6b4a] text-(--tx-strong) dark:text-[#f5ebd9] shadow-md">
         <div className="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
           {/* Left: Brand & Menu */}
           <div className="flex items-center gap-2 shrink min-w-0">
@@ -229,9 +224,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className="w-11 h-11 rounded-full bg-(--ac-gold) dark:bg-(--ac-bright) p-0.5 shadow-md flex items-center justify-center shrink-0 cursor-pointer"
                 title={t('profile')}
               >
-                {topAvatarUrl ? (
+                {profile?.avatar_url ? (
                   <img
-                    src={topAvatarUrl}
+                    src={profile.avatar_url}
                     alt={profile.full_name || 'Profile'}
                     className="w-full h-full rounded-full object-cover"
                   />
@@ -280,7 +275,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               title={language === 'en' ? 'التحويل إلى اللغة العربية' : 'Switch to English'}
             >
               <Globe className="w-4 h-4 text-(--ac-bronze-tx) dark:text-(--ac-bright-tx)" />
-              <span>{language === 'en' ? 'ع' : 'E'}</span>
+              <span>{language === 'en' ? 'عربي' : 'EN'}</span>
             </button>
 
             {/* Mobile Search Toggle */}
@@ -390,7 +385,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Slide-out Navigation Drawer */}
       {isDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+        <div className="fixed inset-0 z-50 flex">
           <div
             onClick={() => setIsDrawerOpen(false)}
             className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
@@ -608,7 +603,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         language === 'en' ? 'bg-(--ac-gold) text-white' : 'text-(--tx-mute)'
                       }`}
                     >
-                      E
+                      EN
                     </button>
                     <button
                       onClick={() => setLanguage('ar')}
@@ -616,7 +611,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         language === 'ar' ? 'bg-(--ac-gold) text-white' : 'text-(--tx-mute)'
                       }`}
                     >
-                      ع
+                      عربي
                     </button>
                   </div>
                 </div>

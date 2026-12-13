@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useRef, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useLayoutEffect, Suspense, lazy } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { MediaProvider } from './context/MediaContext';
@@ -7,12 +7,9 @@ import { GroupCallProvider } from './context/GroupCallContext';
 import { GlobalNotificationToast } from './components/GlobalNotificationToast';
 import { Navbar } from './components/Navbar';
 import { NotificationPrompt } from './components/NotificationPrompt';
-import { isNativeApp } from './utils/nativePush';
-import { App as CapApp } from '@capacitor/app';
 // NEW: notification auto-refresh (adjust path if your service lives elsewhere)
 import { loadNotifications, markNotificationAsRead } from './utils/notifications';
 import { syncFollowsFromServer } from './utils/follows';
-import { API_BASE_URL } from './lib/api';
 
 import { FeedView } from './views/FeedView';
 // Chunk-load self-heal: every deploy renames the hashed chunks and the old
@@ -57,6 +54,7 @@ const SettingsView = lazyRetry(() => import('./views/SettingsView').then((m) => 
 const RadioView = lazyRetry(() => import('./views/RadioView').then((m) => ({ default: m.RadioView })));
 const StudyView = lazyRetry(() => import('./views/StudyView').then((m) => ({ default: m.StudyView })));
 const FamilyCasesView = lazyRetry(() => import('./views/FamilyCasesView').then((m) => ({ default: m.FamilyCasesView })));
+const WorldView = lazyRetry(() => import('./views/WorldView').then((m) => ({ default: m.WorldView })));
 const NotificationsView = lazyRetry(() => import('./views/NotificationsView').then((m) => ({ default: m.NotificationsView })));
 const LibraryView = lazyRetry(() => import('./views/LibraryView').then((m) => ({ default: m.LibraryView })));
 // Load slimming (2026-10-21): modals, the landing page and desktop-only
@@ -96,17 +94,20 @@ const VIEW_LABELS: Record<string, string> = {
 
 class ViewErrorBoundary extends React.Component<
   { viewName: string; children: React.ReactNode },
-  { hasError: boolean; errorMessage: string }
+  { hasError: boolean; errorMessage: string; errorStack: string; componentStack: string }
 > {
   constructor(props: { viewName: string; children: React.ReactNode }) {
     super(props);
-    this.state = { hasError: false, errorMessage: '' };
+    this.state = { hasError: false, errorMessage: '', errorStack: '', componentStack: '' };
   }
   static getDerivedStateFromError(err: unknown) {
     return { hasError: true, errorMessage: err instanceof Error ? err.message : String(err) };
   }
   componentDidCatch(err: unknown, errorInfo?: React.ErrorInfo) {
     console.error('[App] view render error:', this.props.viewName, err);
+    const stack = err instanceof Error && err.stack ? err.stack : '';
+    const compStack = errorInfo && errorInfo.componentStack ? errorInfo.componentStack : '';
+    this.setState({ errorStack: stack, componentStack: compStack });
   }
   render() {
     if (this.state.hasError) {
@@ -128,6 +129,16 @@ class ViewErrorBoundary extends React.Component<
             <p className="mt-4 text-[11px] font-mono opacity-65 break-words text-left bg-black/5 dark:bg-white/5 rounded-lg px-3 py-2 max-w-md">
               {this.state.errorMessage}
             </p>
+          )}
+          {this.state.componentStack && (
+            <pre className="mt-3 text-[10px] font-mono opacity-60 break-words text-left bg-black/5 dark:bg-white/5 rounded-lg px-3 py-2 max-w-md whitespace-pre-wrap">
+              {this.state.componentStack.split('\n').slice(0, 12).join('\n')}
+            </pre>
+          )}
+          {this.state.errorStack && (
+            <pre className="mt-3 text-[10px] font-mono opacity-50 break-words text-left bg-black/5 dark:bg-white/5 rounded-lg px-3 py-2 max-w-md whitespace-pre-wrap">
+              {this.state.errorStack.split('\n').slice(0, 6).join('\n')}
+            </pre>
           )}
         </div>
       );
@@ -249,7 +260,7 @@ function AppContent() {
       };
       void (async () => {
         try {
-          const r = await fetch(`${API_BASE_URL}/api/profiles/${encodeURIComponent(restoreId)}`);
+          const r = await fetch(`/api/profiles/${encodeURIComponent(restoreId)}`);
           const d = await r.json().catch(() => ({} as any));
           if (d && d.success && d.profile) {
             const p = d.profile;
@@ -400,42 +411,7 @@ function AppContent() {
     };
   }, []);
 
-  // --- Android back button: Facebook-style history ---------------------------
-  // Every screen change pushes a snapshot of the screen being left, so the
-  // phone back button walks back through visited screens to the main page
-  // instead of closing the app. At the root (feed, no snapshot) back exits,
-  // exactly like Facebook.
-  const screenSnapshot = () => ({
-    view: currentView,
-    profile: viewedUserProfile ?? null,
-    church: selectedChurchId,
-    contact: activeMessengerContactId ?? null,
-    post: focusPostId,
-  });
-
-  const pushScreenHistory = () => {
-    try {
-      window.history.pushState(screenSnapshot(), '', window.location.href);
-    } catch (e) {}
-  };
-
-  // In-app back arrows use the same history, so the phone back button and the
-  // on-screen back arrow never disagree. Falls back to the given view when
-  // the screen was opened by a deep link (no history entry to pop to).
-  const goBackTo = (fallbackView: string) => {
-    try {
-      if (window.history.state && typeof window.history.state === 'object') {
-        window.history.back();
-        return;
-      }
-    } catch (e) {}
-    setCurrentView(fallbackView);
-  };
-
   const handleOpenMessengerWithUser = (contactId?: string) => {
-    if (contactId !== activeMessengerContactId || currentView !== 'messages') {
-      pushScreenHistory();
-    }
     setActiveMessengerContactId(contactId);
     try {
       if (contactId) localStorage.setItem('orthodox_active_contact_id', contactId);
@@ -444,17 +420,11 @@ function AppContent() {
   };
 
   const handleSelectUser = (userData: UserProfileData) => {
-    if (viewedUserProfile?.id !== userData.id || currentView !== 'profile') {
-      pushScreenHistory();
-    }
     setViewedUserProfile(userData);
     setCurrentView('profile');
   };
 
   const handleOpenChurch = (churchId: string) => {
-    if (selectedChurchId !== churchId || currentView !== 'churchProfile') {
-      pushScreenHistory();
-    }
     setSelectedChurchId(churchId);
     setCurrentView('churchProfile');
   };
@@ -474,85 +444,30 @@ function AppContent() {
     // Keep the target post only when heading to the feed; anything else clears it.
     setFocusPostId(view === 'feed' && postId ? postId : null);
     // Push a history entry so the Android back button walks back through
-    // visited screens instead of closing the app. A focused post counts as a
-    // screen change too, even when already on the feed.
-    const nextPostId = view === 'feed' && postId ? postId : null;
-    if (view !== currentView || nextPostId !== focusPostId) {
-      pushScreenHistory();
+    // visited tabs instead of closing the app.
+    if (view !== currentView) {
+      try {
+        window.history.pushState({ view }, '', window.location.href);
+      } catch (e) {}
     }
     setCurrentView(view);
   };
 
-  // Android / browser back button: restore the previous screen from history.
-  // Falls back to the feed when there is no recorded screen.
+  // Android / browser back button: restore the previous tab from history.
+  // Falls back to the feed when there is no recorded view.
   useEffect(() => {
     const onPopState = (e: PopStateEvent) => {
-      const s = (e.state as any) || {};
-      if (s.view && typeof s.view === 'string') {
-        setViewedUserProfile(s.profile ?? null);
-        setSelectedChurchId(s.church ?? null);
-        setActiveMessengerContactId(s.contact ?? undefined);
-        setFocusPostId(s.post ?? null);
-        setCurrentView(s.view);
-      } else {
+      const view = (e.state as any)?.view;
+      if (view && typeof view === 'string') {
         setViewedUserProfile(null);
-        setSelectedChurchId(null);
-        setActiveMessengerContactId(undefined);
         setFocusPostId(null);
+        setCurrentView(view);
+      } else {
         setCurrentView('feed');
       }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
-
-  // Native Android back button (Capacitor @capacitor/app): without this
-  // listener the phone back button never reaches the web page at all — the
-  // app just closes, no matter how much history the page pushed (Hany's
-  // video 2026-11-22). Registering any backButton listener opts out of
-  // Capacitor's default handling entirely. Hany 2026-11-23: first press
-  // goes to the main page; a second press while already on the main page
-  // closes the app. The listener is registered once; it reads the open
-  // modals and the current screen through refs updated after every render.
-  const openModalsRef = useRef({ invite: false, editProfile: false, candle: false, theme: false });
-  // True while the plain main page (feed, nothing focused) is showing.
-  const onMainPageRef = useRef(false);
-  useEffect(() => {
-    openModalsRef.current = {
-      invite: isInviteOpen,
-      editProfile: isEditProfileOpen,
-      candle: candleOpen,
-      theme: showThemePicker,
-    };
-    onMainPageRef.current =
-      currentView === 'feed' &&
-      !viewedUserProfile &&
-      !selectedChurchId &&
-      !activeMessengerContactId &&
-      !focusPostId &&
-      !focusSynaxKey;
-  });
-  useEffect(() => {
-    if (!isNativeApp()) return;
-    const handlePromise = CapApp.addListener('backButton', () => {
-      const m = openModalsRef.current;
-      // Close the topmost open modal first (render order: Invite, Edit
-      // Profile, Candle, Theme Picker — last rendered is on top).
-      if (m.theme) { setShowThemePicker(false); return; }
-      if (m.candle) { setCandleOpen(false); return; }
-      if (m.editProfile) { setIsEditProfileOpen(false); return; }
-      if (m.invite) { setIsInviteOpen(false); return; }
-      // Second press while already on the main page closes the app
-      // (Hany 2026-11-23). Otherwise go to the main page.
-      if (onMainPageRef.current) { void CapApp.exitApp(); return; }
-      setCurrentView('feed');
-      setViewedUserProfile(null);
-      setSelectedChurchId(null);
-      setActiveMessengerContactId(null);
-      setFocusPostId(null);
-      setFocusSynaxKey(null);
-    });
-    return () => { void handlePromise.then((h) => h.remove()); };
   }, []);
 
   // Consume the Settings -> admin tab deep link after the admin view mounts,
@@ -574,7 +489,6 @@ function AppContent() {
             onOpenCalendar={() => handleNavigate('calendar')}
             onOpenChurch={handleOpenChurch}
             onOpenLive={() => handleNavigate('live')}
-            onOpenInvite={() => setIsInviteOpen(true)}
             focusPostId={focusPostId}
             onFocusPostConsumed={() => setFocusPostId(null)}
             focusSynaxKey={focusSynaxKey}
@@ -617,7 +531,7 @@ function AppContent() {
           <ProfileView
             onOpenEditProfile={() => setIsEditProfileOpen(true)}
             viewedUser={viewedUserProfile}
-            onBack={() => goBackTo('feed')}
+            onBack={() => setCurrentView('feed')}
             onOpenMessengerWithUser={handleOpenMessengerWithUser}
           />
         );
@@ -629,7 +543,7 @@ function AppContent() {
         return <ChurchesView onOpenChurch={handleOpenChurch} />;
       case 'churchProfile':
         return selectedChurchId ? (
-          <ChurchProfileView churchId={selectedChurchId} onBack={() => goBackTo('churches')} />
+          <ChurchProfileView churchId={selectedChurchId} onBack={() => setCurrentView('churches')} />
         ) : (
           <ChurchesView onOpenChurch={handleOpenChurch} />
         );
@@ -653,8 +567,10 @@ function AppContent() {
         return <StudyView />;
       case 'familyCases':
         return <FamilyCasesView />;
+      case 'world':
+        return <WorldView />;
       default:
-        return <FeedView onSelectUser={handleSelectUser} onOpenInvite={() => setIsInviteOpen(true)} />;
+        return <FeedView onSelectUser={handleSelectUser} />;
     }
   };
 
@@ -670,12 +586,11 @@ function AppContent() {
         onOpenChurch={handleOpenChurch}
       />
 
-      {/* Notification enable prompt — web only: in the app there is no Web
-          Push subscription to enable, so the banner can never work. */}
-      {!isNativeApp() && <NotificationPrompt />}
+      {/* Notification enable prompt */}
+      <NotificationPrompt />
 
       {/* Main Container Layout */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
         {currentView === 'feed' ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Left Sidebar */}
@@ -708,7 +623,7 @@ function AppContent() {
           </div>
         ) : (
           /* Dedicated View Layout */
-          <div className="w-full min-h-[calc(100dvh-8rem)]">
+          <div className="w-full min-h-[calc(100vh-8rem)]">
             <ViewErrorBoundary key={currentView} viewName={currentView}>
               <Suspense fallback={<ViewLoadingFallback />}>{renderView()}</Suspense>
             </ViewErrorBoundary>

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTheme } from '../context/ThemeContext';
+import { Share2, Check } from 'lucide-react';
 
 // World Population Live (Hany, 2026-12-12): newborns, total people, world map.
 // Numbers are the UN World Population Prospects 2024 estimate moving in real
@@ -29,6 +30,7 @@ export function WorldView() {
   const ar = language === 'ar';
   const [now, setNow] = useState(Date.now());
   const [dots, setDots] = useState<Dot[]>([]);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 250);
@@ -53,6 +55,27 @@ export function WorldView() {
   const births = BIRTH_RATE * secsToday;
   const deaths = DEATH_RATE * secsToday;
   const fmt = new Intl.NumberFormat('en-US');
+
+  const handleShare = async () => {
+    const url = window.location.origin + '/?view=world';
+    const text = ar
+      ? `سكان العالم الآن ${fmt.format(Math.floor(pop))} إنسان، وبيزيدوا حوالي ٢.٢ كل ثانية. شوف المواليد على الخريطة لحظة بلحظة:`
+      : `The world has ${fmt.format(Math.floor(pop))} people right now, growing by about 2.2 every second. Watch babies being born on the map, live:`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: ar ? 'سكان العالم الآن' : 'World Population Live', text, url });
+        return;
+      }
+      throw new Error('no share sheet');
+    } catch (e: any) {
+      if (e && e.name === 'AbortError') return;
+      try {
+        await navigator.clipboard.writeText(text + ' ' + url);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2500);
+      } catch { /* clipboard unavailable */ }
+    }
+  };
 
   const cards = [
     { label: ar ? 'مواليد اليوم' : 'Babies Born Today', value: fmt.format(Math.floor(births)), sub: ar ? 'حوالي ٤.٢ كل ثانية' : 'about 4.2 every second', color: 'text-emerald-400' },
@@ -100,6 +123,14 @@ export function WorldView() {
             </div>
           ))}
         </div>
+
+        <button
+          onClick={handleShare}
+          className="mt-5 inline-flex items-center gap-2 rounded-full bg-amber-500 hover:bg-amber-400 text-black font-bold px-6 py-2.5 text-sm shadow-lg shadow-amber-500/30 active:scale-95 transition"
+        >
+          {copied ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
+          {copied ? (ar ? 'اتنسخ الرابط' : 'Link copied') : (ar ? 'شارك' : 'Share')}
+        </button>
 
         <p className="text-[11px] text-slate-400 mt-5 leading-relaxed">
           {ar

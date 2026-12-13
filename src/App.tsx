@@ -291,6 +291,7 @@ function AppContent() {
     // ?live=<id> opens the live view on that stream, ?synax=<MM-DD> opens the
     // Synaxarium reader on that Coptic day. Consumed once, then the
     // URL is cleaned so a refresh doesn't re-trigger the jump.
+    if (searchParams.get('view') === 'world') setCurrentView('world');
     const sharedPostId = searchParams.get('post');
     const sharedLiveId = searchParams.get('live');
     const sharedBookId = searchParams.get('book');

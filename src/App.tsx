@@ -157,6 +157,10 @@ function AppContent() {
     }
     return 'feed';
   });
+  const currentViewRef = React.useRef(currentView);
+  currentViewRef.current = currentView;
+  const lastFeedBackRef = React.useRef(0);
+  const [showExitToast, setShowExitToast] = useState(false);
   const [isInviteOpen, setIsInviteOpen] = useState<boolean>(false);
   const [isEditProfileOpen, setIsEditProfileOpen] = useState<boolean>(false);
   const [candleOpen, setCandleOpen] = useState<boolean>(false);
@@ -454,18 +458,37 @@ function AppContent() {
     setCurrentView(view);
   };
 
-  // Android / browser back button: restore the previous tab from history.
-  // Falls back to the feed when there is no recorded view.
+  // Android / browser back button (Hany, 2026-12-14: "close the app after
+  // 2 clicks of the back button"). Back walks back through visited tabs;
+  // on the feed, first press shows "press back again to exit", second
+  // press within 2 seconds closes the app. Before this, back fell back
+  // to the feed forever and the app could never be closed with back.
   useEffect(() => {
+    // Guard entry so the first back press on the feed is caught here
+    // instead of closing the app immediately.
+    try { window.history.pushState({ view: currentViewRef.current }, '', window.location.href); } catch (e) {}
     const onPopState = (e: PopStateEvent) => {
       const view = (e.state as any)?.view;
-      if (view && typeof view === 'string') {
+      if (currentViewRef.current !== 'feed') {
         setViewedUserProfile(null);
         setFocusPostId(null);
-        setCurrentView(view);
-      } else {
-        setCurrentView('feed');
+        setCurrentView(view && typeof view === 'string' ? view : 'feed');
+        return;
       }
+      const now = Date.now();
+      if (now - lastFeedBackRef.current < 2000) {
+        // Second press: close the app.
+        const capApp = (window as any).Capacitor?.Plugins?.App;
+        if (capApp?.exitApp) { capApp.exitApp(); return; }
+        try { window.history.go(-(window.history.length)); } catch (err) {}
+        setTimeout(() => { try { window.close(); } catch (err) {} }, 50);
+        return;
+      }
+      lastFeedBackRef.current = now;
+      setShowExitToast(true);
+      setTimeout(() => setShowExitToast(false), 2000);
+      // Re-arm the guard so the second press is caught too.
+      try { window.history.pushState({ view: 'feed' }, '', window.location.href); } catch (err) {}
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -589,6 +612,11 @@ function AppContent() {
 
       {/* Notification enable prompt */}
       <NotificationPrompt />
+      {showExitToast && (
+        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[90] bg-black/85 text-white text-sm font-semibold px-5 py-2.5 rounded-full shadow-2xl pointer-events-none whitespace-nowrap">
+          Press back again to exit · اضغط رجوع مرة تانية للخروج
+        </div>
+      )}
 
       {/* Main Container Layout */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">

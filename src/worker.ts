@@ -3014,6 +3014,9 @@ export default {
                VALUES (?, ?, ?, 'OrthodoxConnect', ?, ?, 'user', datetime('now'), datetime('now'))
                ON CONFLICT(id) DO UPDATE SET full_name = excluded.full_name, bio = excluded.bio, avatar_url = excluded.avatar_url, updated_at = datetime('now')`
             ).bind(id, id + '@orthodoxconnect.bot', name, bio, avatar).run().catch(() => {});
+            // Keep old posts' avatar in sync (SVG avatars don't render in the app).
+            await env.DB.prepare('UPDATE posts SET author_avatar = ? WHERE author_id = ?').bind(avatar, id).run().catch(() => {});
+            await env.DB.prepare('UPDATE post_comments SET author_avatar = ? WHERE user_id = ?').bind(avatar, id).run().catch(() => {});
           }
           return jsonResponse({ success: true, seeded: citizens.length });
         }

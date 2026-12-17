@@ -2983,6 +2983,91 @@ export default {
         return jsonResponse({ success: true, post_id: postId });
       }
 
+
+      // AI citizens (Hany, 2026-12-16): AI personalities who LIVE in
+      // OrthodoxConnect, post daily, talk to each other, and answer members.
+      // Clearly labeled bots (bot-citizen-*), never priests or saints.
+      if ((url.pathname === '/api/bots/citizen-seed' || url.pathname === '/api/bots/citizen-post' || url.pathname === '/api/bots/citizen-comment' || url.pathname === '/api/bots/citizen-delete') && request.method === 'POST') {
+        if (!memberListKeyMatches(env, url.searchParams.get('service_key'))) {
+          return jsonResponse({ success: false, error: 'forbidden' }, 403);
+        }
+        if (!env.DB) return jsonResponse({ success: false, error: 'no db' }, 500);
+        const body: any = await request.json().catch(() => ({}));
+        if (url.pathname === '/api/bots/citizen-seed') {
+          const citizens = Array.isArray(body.citizens) ? body.citizens : [];
+          for (const c of citizens) {
+            const id = String(c.id || '');
+            const name = String(c.name || '').slice(0, 60);
+            const bio = String(c.bio || '').slice(0, 300);
+            const avatar = String(c.avatar || 'https://api.dicebear.com/9.x/bottts-neutral/svg?seed=' + encodeURIComponent(id));
+            if (!id.startsWith('bot-citizen-') || !name) continue;
+            await env.DB.prepare(
+              `INSERT INTO profiles (id, email, full_name, parish, bio, avatar_url, role, created_at, updated_at)
+               VALUES (?, ?, ?, 'OrthodoxConnect', ?, ?, 'user', datetime('now'), datetime('now'))
+               ON CONFLICT(id) DO UPDATE SET full_name = excluded.full_name, bio = excluded.bio, avatar_url = excluded.avatar_url, updated_at = datetime('now')`
+            ).bind(id, id + '@orthodoxconnect.bot', name, bio, avatar).run().catch(() => {});
+          }
+          return jsonResponse({ success: true, seeded: citizens.length });
+        }
+        if (url.pathname === '/api/bots/citizen-delete') {
+          await env.DB.prepare('DELETE FROM post_comments WHERE post_id = ?').bind(String(body.post_id || '')).run().catch(() => {});
+          await env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(String(body.post_id || '')).run().catch(() => {});
+          return jsonResponse({ success: true, deleted: body.post_id });
+        }
+        const citizen = await env.DB.prepare('SELECT id, full_name, avatar_url FROM profiles WHERE id = ?').bind(String(body.citizen_id || '')).first<any>().catch(() => null);
+        if (!citizen || !String(citizen.id).startsWith('bot-citizen-')) return jsonResponse({ success: false, error: 'Citizen not found.' }, 404);
+        const content = String(body.content || '').trim().slice(0, 2000);
+        if (!content) return jsonResponse({ success: false, error: 'Empty content.' }, 400);
+        const nowIso = new Date().toISOString();
+        if (url.pathname === '/api/bots/citizen-post') {
+          const postId = 'citizenpost-' + crypto.randomUUID().slice(0, 12);
+          await env.DB.prepare(
+            `INSERT INTO posts (id, content, video_id, author_id, author_name, author_parish, author_avatar, image_url, group_id, likes_count, comments_count, reshares_count, created_at)
+             VALUES (?, ?, NULL, ?, ?, 'OrthodoxConnect', ?, ?, NULL, 0, 0, 0, ?)`
+          ).bind(postId, content, citizen.id, citizen.full_name, citizen.avatar_url, body.image_url || null, nowIso).run();
+          return jsonResponse({ success: true, post_id: postId }, 201);
+        }
+        const postId = String(body.post_id || '');
+        if (!postId) return jsonResponse({ success: false, error: 'post_id required.' }, 400);
+        const commentId = 'citizencomment-' + crypto.randomUUID().slice(0, 12);
+        try {
+          await env.DB.prepare('INSERT INTO post_comments (id, post_id, user_id, author_name, author_avatar, content, mentions, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+            .bind(commentId, postId, citizen.id, citizen.full_name, citizen.avatar_url, content.slice(0, 1000), '[]', nowIso).run();
+        } catch (e) {
+          await env.DB.prepare('INSERT INTO post_comments (id, post_id, user_id, author_name, author_avatar, content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            .bind(commentId, postId, citizen.id, citizen.full_name, citizen.avatar_url, content.slice(0, 1000), nowIso).run();
+        }
+        await env.DB.prepare('UPDATE posts SET comments_count = COALESCE(comments_count,0) + 1 WHERE id = ?').bind(postId).run().catch(() => {});
+        // Notify humans: post author + human commenters (bell + push).
+        try {
+          const recipients = new Set<string>();
+          const postRow = await env.DB.prepare('SELECT author_id FROM posts WHERE id = ?').bind(postId).first<any>().catch(() => null);
+          if (postRow?.author_id) recipients.add(String(postRow.author_id));
+          const humans = (await env.DB.prepare('SELECT DISTINCT user_id FROM post_comments WHERE post_id = ?').bind(postId).all<any>()).results || [];
+          for (const h of humans) if (h.user_id) recipients.add(String(h.user_id));
+          for (const rid of recipients) {
+            if (rid.startsWith('bot-')) continue;
+            const notifId = 'notif-citizen-' + crypto.randomUUID().slice(0, 12);
+            const title = `${citizen.full_name} answered you`;
+            await env.DB.prepare(
+              'INSERT INTO notifications (id, recipient_id, actor_id, actor_name, actor_avatar, type, title, body, post_id, link, is_read, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            ).bind(notifId, rid, citizen.id, citizen.full_name, citizen.avatar_url, 'comment', title, content.slice(0, 80), postId, 'feed', 0, nowIso).run().catch(() => {});
+            const pushPayload = { type: 'comment', title, body: content.slice(0, 120), icon: citizen.avatar_url || 'https://orthodoxconnect.live/launchericon-512x512.png', data: { url: '/', notifType: 'comment', link: 'feed', notifId, postId } };
+            try {
+              const { results } = await env.DB.prepare('SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?').bind(rid).all();
+              for (const sub of (results || []) as any[]) {
+                if (sub?.endpoint && sub?.p256dh && sub?.auth) { try { await sendWebPush(env, { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth }, pushPayload); } catch (e) {} }
+              }
+            } catch (e) {}
+            try {
+              const fcmRows: any = await env.DB.prepare('SELECT token FROM fcm_tokens WHERE user_id = ?').bind(rid).all().catch(() => ({ results: [] }));
+              for (const r of (fcmRows.results || [])) { if (r?.token) { try { await sendFcmPush(env, String(r.token), pushPayload); } catch (e) {} } }
+            } catch (e) {}
+          }
+        } catch (e) {}
+        return jsonResponse({ success: true, comment_id: commentId }, 201);
+      }
+
       // Admin broadcast message: POST /api/bots/broadcast-message?service_key=<key>
       // Sends one Messenger message from the official OrthodoxConnect account
       // to every member (chunked by offset/limit; idempotent per campaign_id).

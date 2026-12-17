@@ -3125,6 +3125,13 @@ export default {
           ).bind(msgId, senderId, senderName, receiverId, content, nowIso).run().catch(() => null);
           const inserted = ins && ins.meta && Number(ins.meta.changes || 0) > 0;
           if (!inserted && !pushOnly) continue;
+          // Bell notification row too (broadcasts were message-only, so the
+          // in-app bell/badge never showed them — Hany, 2026-12-17).
+          try {
+            await env.DB.prepare(
+              'INSERT OR IGNORE INTO notifications (id, recipient_id, actor_id, actor_name, actor_avatar, type, title, body, post_id, link, is_read, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            ).bind(`notif-bcast-${campaignId}-${receiverId}`, receiverId, senderId, senderName, 'https://orthodoxconnect.live/launchericon-512x512.png', 'message', `💬 ${senderName}`, content.slice(0, 120), null, 'messages', 0, nowIso).run();
+          } catch (e) { /* bell row is best-effort */ }
           sent++;
           try {
             const strippedReceiver = receiverId.replace(/^auth-/, '');

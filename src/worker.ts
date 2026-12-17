@@ -1034,6 +1034,7 @@ async function sendWebPush(env: Env, sub: { endpoint: string; p256dh: string; au
 // supplied via Secure Vault, never in the repo). Without it, this returns
 // false and message sending is unaffected (Web Push still runs first).
 // FCM HTTP v1: OAuth2 JWT (RS256) -> access token -> messages:send.
+let fcmAccessTokenCache: { token: string; exp: number } | null = null;
 async function sendFcmPush(env: Env, fcmToken: string, payload: any): Promise<boolean> {
   try {
     const saRaw = String((env as any).FCM_SERVICE_ACCOUNT_JSON || '').trim();
@@ -1050,11 +1051,18 @@ async function sendFcmPush(env: Env, fcmToken: string, payload: any): Promise<bo
     const privKey = await crypto.subtle.importKey('pkcs8', keyBytes as any, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
     const sig = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', privKey, enc.encode(headerB64 + '.' + claimsB64)));
     const jwt = headerB64 + '.' + claimsB64 + '.' + b64uEncode(sig);
-    const tokRes = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=' + encodeURIComponent(jwt) });
-    if (!tokRes.ok) { console.warn('[fcm] token exchange failed:', tokRes.status); return false; }
-    const tokJson: any = await tokRes.json().catch(() => ({}));
-    if (!tokJson.access_token) return false;
-    const msgRes = await fetch('https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(sa.project_id) + '/messages:send', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tokJson.access_token }, body: JSON.stringify({ message: { token: fcmToken, notification: { title: payload.title || 'OrthodoxConnect', body: payload.body || '' }, data: { url: String((payload.data && payload.data.url) || '/'), type: 'message', senderId: String((payload.data && payload.data.senderId) || '') } } }) });
+    let accessToken = '';
+    if (fcmAccessTokenCache && fcmAccessTokenCache.exp > now + 60) {
+      accessToken = fcmAccessTokenCache.token;
+    } else {
+      const tokRes = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=' + encodeURIComponent(jwt) });
+      if (!tokRes.ok) { console.warn('[fcm] token exchange failed:', tokRes.status); return false; }
+      const tokJson: any = await tokRes.json().catch(() => ({}));
+      if (!tokJson.access_token) return false;
+      accessToken = tokJson.access_token;
+      fcmAccessTokenCache = { token: accessToken, exp: now + 3500 };
+    }
+    const msgRes = await fetch('https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(sa.project_id) + '/messages:send', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + accessToken }, body: JSON.stringify({ message: { token: fcmToken, notification: { title: payload.title || 'OrthodoxConnect', body: payload.body || '' }, data: { url: String((payload.data && payload.data.url) || '/'), type: 'message', senderId: String((payload.data && payload.data.senderId) || '') } } }) });
     if (!msgRes.ok) {
       const body = await msgRes.text().catch(() => '');
       console.warn('[fcm] send failed:', msgRes.status, body.slice(0, 200));
@@ -3085,6 +3093,7 @@ export default {
         const campaignId = String(body.campaign_id || '').trim();
         const content = String(body.content || '').trim();
         const offset = Math.max(0, parseInt(body.offset || '0', 10) || 0);
+        const pushOnly = body.push_only === true;
         const limit = Math.min(100, Math.max(1, parseInt(body.limit || '50', 10) || 50));
         if (!campaignId || !content) {
           return jsonResponse({ success: false, error: 'campaign_id and content required' }, 400);
@@ -3115,7 +3124,7 @@ export default {
              VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, 0, ?)`
           ).bind(msgId, senderId, senderName, receiverId, content, nowIso).run().catch(() => null);
           const inserted = ins && ins.meta && Number(ins.meta.changes || 0) > 0;
-          if (!inserted) continue;
+          if (!inserted && !pushOnly) continue;
           sent++;
           try {
             const strippedReceiver = receiverId.replace(/^auth-/, '');

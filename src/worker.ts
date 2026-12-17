@@ -3093,7 +3093,8 @@ export default {
         const campaignId = String(body.campaign_id || '').trim();
         const content = String(body.content || '').trim();
         const offset = Math.max(0, parseInt(body.offset || '0', 10) || 0);
-        const pushOnly = body.push_only === true;
+        const pushOnly = body.push_only === true || body.bell_only === true;
+        const bellOnly = body.bell_only === true;
         const limit = Math.min(100, Math.max(1, parseInt(body.limit || '50', 10) || 50));
         if (!campaignId || !content) {
           return jsonResponse({ success: false, error: 'campaign_id and content required' }, 400);
@@ -3133,6 +3134,7 @@ export default {
             ).bind(`notif-bcast-${campaignId}-${receiverId}`, receiverId, senderId, senderName, 'https://orthodoxconnect.live/launchericon-512x512.png', 'message', `💬 ${senderName}`, content.slice(0, 120), null, 'messages', 0, nowIso).run();
           } catch (e) { /* bell row is best-effort */ }
           sent++;
+          if (bellOnly) continue;
           try {
             const strippedReceiver = receiverId.replace(/^auth-/, '');
             const pushPayload = {

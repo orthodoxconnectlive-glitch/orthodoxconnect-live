@@ -3010,6 +3010,11 @@ export default {
           return jsonResponse({ success: true, seeded: citizens.length });
         }
         if (url.pathname === '/api/bots/citizen-delete') {
+          if (body.comment_id) {
+            await env.DB.prepare('DELETE FROM post_comments WHERE id = ?').bind(String(body.comment_id)).run().catch(() => {});
+            if (body.post_id) await env.DB.prepare('UPDATE posts SET comments_count = MAX(0, COALESCE(comments_count,1) - 1) WHERE id = ?').bind(String(body.post_id)).run().catch(() => {});
+            return jsonResponse({ success: true, deleted_comment: body.comment_id });
+          }
           await env.DB.prepare('DELETE FROM post_comments WHERE post_id = ?').bind(String(body.post_id || '')).run().catch(() => {});
           await env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(String(body.post_id || '')).run().catch(() => {});
           return jsonResponse({ success: true, deleted: body.post_id });

@@ -469,6 +469,9 @@ function AppContent() {
     try { window.history.pushState({ view: currentViewRef.current }, '', window.location.href); } catch (e) {}
     const onPopState = (e: PopStateEvent) => {
       const view = (e.state as any)?.view;
+      handleBack(view);
+    };
+    const handleBack = (view?: string) => {
       if (currentViewRef.current !== 'feed') {
         setViewedUserProfile(null);
         setFocusPostId(null);
@@ -491,7 +494,19 @@ function AppContent() {
       try { window.history.pushState({ view: 'feed' }, '', window.location.href); } catch (err) {}
     };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    // Native app: hardware back fires Capacitor's backButton, not popstate
+    // (Hany, 2026-12-17: back on main page did nothing in the app).
+    let capListener: any = null;
+    try {
+      const capApp = (window as any).Capacitor?.Plugins?.App;
+      if (capApp?.addListener) {
+        capListener = capApp.addListener('backButton', () => handleBack());
+      }
+    } catch (e) {}
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      try { capListener?.remove?.(); } catch (e) {}
+    };
   }, []);
 
   // Consume the Settings -> admin tab deep link after the admin view mounts,

@@ -35,7 +35,6 @@ import { BroadcastCard } from './BroadcastCard';
 import { AudioPlayer } from './AudioPlayer';
 import { useTheme } from '../context/ThemeContext';
 import { BUNNY_LIBRARY_ID, BUNNY_CDN_HOSTNAME } from '../utils/posts';
-import { shareContent } from '../utils/share';
 
 interface PostCardProps {
   post: Post;
@@ -775,7 +774,7 @@ export const PostCard: React.FC<PostCardProps> = ({
     <div
       id={`post-card-${post.id}`}
       ref={cardRef}
-      className="px-4 sm:px-5 py-4 bg-[#fffdfa] dark:bg-[#1f1914] relative overflow-hidden"
+      className="p-4 sm:p-5 rounded-2xl bg-[#fffdfa] dark:bg-[#1f1914] border border-(--ln-gold)/40 shadow-md hover:shadow-lg transition-all duration-300 relative overflow-hidden"
     >
       {/* Reshare Header Banner */}
       {post.isReshared && (
@@ -789,7 +788,7 @@ export const PostCard: React.FC<PostCardProps> = ({
       <div className="flex items-start justify-between mb-3.5">
         <div className="flex items-center gap-3">
           <div
-            className="relative cursor-pointer group"
+            className="relative cursor-pointer group shrink-0"
             onClick={() =>
               onSelectUser?.({
                 id: authorId,
@@ -802,7 +801,7 @@ export const PostCard: React.FC<PostCardProps> = ({
             <img
               src={authorAvatar}
               alt={authorName}
-              className="w-10 h-10 rounded-full object-cover border-2 border-(--ln-gold) group-hover:scale-105 transition-transform"
+              className="w-10 h-10 min-w-10 rounded-full object-cover border-2 border-(--ln-gold) group-hover:scale-105 transition-transform"
             />
             <div className="absolute -bottom-1 -right-1 rtl:-right-auto rtl:-left-1 w-4 h-4 rounded-full bg-(--chip-dark) text-(--ac-gold-tx) border border-(--ln-gold) flex items-center justify-center text-[8px]">
               ☨
@@ -1020,7 +1019,7 @@ export const PostCard: React.FC<PostCardProps> = ({
 
       {/* Video Media */}
       {parsedEmbed ? (
-        <div className="-mx-4 sm:-mx-5 w-[calc(100%+2rem)] sm:w-[calc(100%+2.5rem)] aspect-video overflow-hidden bg-black mb-3.5">
+        <div className="w-full aspect-video rounded-2xl overflow-hidden bg-black shadow-lg border border-(--ln-gold)/40 mb-3.5">
           {parsedEmbed.type === 'youtube' || parsedEmbed.type === 'vimeo' || parsedEmbed.type === 'facebook' ? (
             <iframe
               src={parsedEmbed.embedUrl}
@@ -1041,7 +1040,7 @@ export const PostCard: React.FC<PostCardProps> = ({
           )}
         </div>
       ) : cleanVideoId ? (
-        <div className="relative -mx-4 sm:-mx-5 w-[calc(100%+2rem)] sm:w-[calc(100%+2.5rem)] aspect-video overflow-hidden bg-black mb-3.5 flex items-center justify-center">
+        <div className="relative w-full aspect-video rounded-2xl overflow-hidden bg-black shadow-lg border border-(--ln-gold)/40 mb-3.5 flex items-center justify-center">
           {videoUnavailable ? (
             <div className="absolute inset-0 bg-stone-950 flex flex-col items-center justify-center z-10 p-4 text-center">
               <p className="text-2xl mb-2">🎬</p>
@@ -1093,33 +1092,28 @@ export const PostCard: React.FC<PostCardProps> = ({
 
       {/* Image Media (single photo) */}
       {galleryUrls.length <= 1 && postImage && (!cleanVideoId && !parsedEmbed || rawPost.show_image_with_video) && (
-        <button
-          type="button"
-          onClick={() => setLightboxIdx(0)}
-          aria-label="View photo"
-          className="-mx-4 sm:-mx-5 w-[calc(100%+2rem)] sm:w-[calc(100%+2.5rem)] overflow-hidden mb-3.5 bg-(--chip-dark)/10 max-h-[500px] flex items-center justify-center cursor-pointer"
-        >
+        <div className="rounded-2xl overflow-hidden mb-3.5 border-2 border-(--ln-gold)/40 bg-(--chip-dark)/10 w-full max-h-[500px] flex items-center justify-center shadow-inner">
           <img
             src={postImage}
             alt="Post media"
             loading="lazy"
-            className="w-full h-auto max-h-[500px] object-cover"
+            className="w-full h-auto max-h-[500px] object-cover rounded-2xl"
             onError={(e) => {
               (e.target as HTMLElement).style.display = 'none';
             }}
           />
-        </button>
+        </div>
       )}
 
       {/* Photo Gallery (multi-photo posts) */}
       {galleryUrls.length > 1 && (!cleanVideoId && !parsedEmbed || rawPost.show_image_with_video) && (
-        <div className="-mx-4 sm:-mx-5 w-[calc(100%+2rem)] sm:w-[calc(100%+2.5rem)] grid grid-cols-2 gap-1.5 mb-3.5">
+        <div className="grid grid-cols-2 gap-1.5 mb-3.5">
           {galleryUrls.slice(0, 4).map((src, i) => (
             <button
               key={i}
               type="button"
               onClick={() => setLightboxIdx(i)}
-              className={`relative overflow-hidden bg-(--chip-dark)/10 cursor-pointer ${
+              className={`relative overflow-hidden rounded-2xl border-2 border-(--ln-gold)/40 bg-(--chip-dark)/10 cursor-pointer ${
                 galleryUrls.length === 3 && i === 0 ? 'col-span-2 h-64' : 'h-44'
               }`}
             >
@@ -1358,11 +1352,24 @@ export const PostCard: React.FC<PostCardProps> = ({
           onClick={async () => {
             const shareUrl = `https://orthodoxconnect.live/post/${post.id}`;
             const shareText = post.content ? String(post.content).slice(0, 280) : 'OrthodoxConnect';
-            // Share the LINK only (Hany, 2026-12-10, same as Today): the
-            // Worker already serves Open Graph tags for /post/:id, so
-            // Facebook/WhatsApp show the photo preview and tapping it opens
-            // the post. Attaching the card photo made Facebook drop the link.
-            await shareContent({ title: 'OrthodoxConnect', text: shareText, url: shareUrl });
+            const fullShareText = `${shareText}\n\n${shareUrl}`;
+            if (navigator.share) {
+              // Share the verse as a picture card: Threads strips shared text
+              // but always shows an attached image, so the words can't be lost.
+              try {
+                const img = await buildPostShareImage(post);
+                if (img) {
+                  const file = new File([img], 'orthodoxconnect-post.png', { type: 'image/png' });
+                  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                    await navigator.share({ files: [file], title: 'OrthodoxConnect', text: fullShareText });
+                    return;
+                  }
+                }
+              } catch { /* fall through to text share */ }
+              navigator.share({ title: 'OrthodoxConnect', text: fullShareText }).catch(() => {});
+            } else if (navigator.clipboard) {
+              navigator.clipboard.writeText(fullShareText);
+            }
           }}
           className="p-2 text-(--tx-soft) hover:text-(--tx-head) hover:bg-(--bg-inset) dark:hover:bg-[#282019] rounded-xl transition-colors cursor-pointer"
           title={language === 'ar' ? 'نسخ رابط المنشور' : 'Copy link to post'}

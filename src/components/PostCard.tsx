@@ -29,6 +29,7 @@ import {
   CommentReactions,
 } from './ReactionPicker';
 import { REACTION_HEART, reactionLabel } from '../utils/reactions';
+import { shareContent } from '../utils/share';
 import { TimeAgo } from './TimeAgo';
 import { ClergyBadge } from './ClergyBadge';
 import { BroadcastCard } from './BroadcastCard';
@@ -1352,27 +1353,21 @@ export const PostCard: React.FC<PostCardProps> = ({
           onClick={async () => {
             const shareUrl = `https://orthodoxconnect.live/post/${post.id}`;
             const shareText = post.content ? String(post.content).slice(0, 280) : 'OrthodoxConnect';
-            const fullShareText = `${shareText}\n\n${shareUrl}`;
-            if (navigator.share) {
-              // Share the verse as a picture card: Threads strips shared text
-              // but always shows an attached image, so the words can't be lost.
-              try {
-                const img = await buildPostShareImage(post);
-                if (img) {
-                  const file = new File([img], 'orthodoxconnect-post.png', { type: 'image/png' });
-                  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                    await navigator.share({ files: [file], title: 'OrthodoxConnect', text: fullShareText });
-                    return;
-                  }
-                }
-              } catch { /* fall through to text share */ }
-              navigator.share({ title: 'OrthodoxConnect', text: fullShareText }).catch(() => {});
-            } else if (navigator.clipboard) {
-              navigator.clipboard.writeText(fullShareText);
-            }
+            // One share path for web + native (utils/share): inside the app
+            // the WebView has no navigator.share, so the old inline code
+            // silently fell back to copying the link — Hany only ever saw
+            // "Copied." instead of the Android share sheet. shareContent
+            // uses the Capacitor Share plugin on native (native sheet),
+            // keeps the picture-card navigator.share on the web, and only
+            // copies as the last resort.
+            let shareImg: Blob | null = null;
+            try {
+              shareImg = await buildPostShareImage(post);
+            } catch { /* text-only share */ }
+            await shareContent({ title: 'OrthodoxConnect', text: shareText, url: shareUrl, imageBlob: shareImg });
           }}
           className="p-2 text-(--tx-soft) hover:text-(--tx-head) hover:bg-(--bg-inset) dark:hover:bg-[#282019] rounded-xl transition-colors cursor-pointer"
-          title={language === 'ar' ? 'نسخ رابط المنشور' : 'Copy link to post'}
+          title={language === 'ar' ? 'مشاركة المنشور' : 'Share post'}
         >
           <Share2 className="w-4 h-4" />
         </button>

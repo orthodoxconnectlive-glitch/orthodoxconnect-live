@@ -179,40 +179,85 @@ async function buildPostShareImage(post: Post): Promise<Blob | null> {
     ctx.fillText(authorName, cx, y);
     y += 96;
 
-    // Load the post's photo FIRST so the text can leave room for it.
-    // (Long posts used to eat the whole card, so the photo was skipped
-    // entirely and the shared card came out text-only.)
-    // Video posts carry a derived YouTube thumbnail in image_url.
-    const photoUrl = String(p.imageUrl || p.image || p.image_url || '');
-    let photoImg: HTMLImageElement | null = null;
-    let photoW = 0, photoH = 0;
-    if (photoUrl) {
-      try {
-        photoImg = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const im = new Image();
-          im.crossOrigin = 'anonymous';
-          im.onload = () => resolve(im);
-          im.onerror = () => reject(new Error('photo'));
-          im.src = photoUrl;
-        });
-        if (photoImg.naturalWidth > 0 && photoImg.naturalHeight > 0) {
-          const ps = Math.min((W - 240) / photoImg.naturalWidth, 520 / photoImg.naturalHeight);
-          photoW = Math.max(1, Math.floor(photoImg.naturalWidth * ps));
-          photoH = Math.max(1, Math.floor(photoImg.naturalHeight * ps));
-        } else { photoImg = null; }
-      } catch { photoImg = null; }
-    }
-    const photoBlock = photoImg ? photoH + 80 : 0;
-
-    const raw = String(p.content || '').trim() || 'A post from OrthodoxConnect.';
+    // Work out the card's words BEFORE loading the photo, so the text can
+    // leave room for it. (Long posts used to eat the whole card, so the
+    // photo was skipped entirely and the shared card came out text-only.)
     // Share-card fix: links are untappable on a picture, and a URL is one
     // giant word, so it runs off the card edges. Strip them from the IMAGE
     // text only; the post itself keeps its clickable links.
-    const imageText = raw.split('\n').flatMap((ln) => {
+    const rawContent = String(p.content || '').trim();
+    let imageText = rawContent.split('\n').flatMap((ln) => {
       if (!/https?:\/\//.test(ln)) return [ln];
       const cleaned = ln.replace(/https?:\/\/\S+/g, '').trim();
       return cleaned === '' || cleaned === '🔗' ? [] : [cleaned];
-    }).join('\n');
+    }).join('\n').trim();
+    // Video posts: the content is usually just the video link, which the
+    // link-stripper removes — that is how video shares came out as empty
+    // cards. Give them a real watch line (plus any caption words).
+    const videoSource = p.videoId || p.video_id || p.video || undefined;
+    const isVideoPost = !!(videoSource && (parseVideoEmbed(videoSource) || extractCleanVideoId(videoSource)));
+    if (isVideoPost) {
+      const watchLine = /[\u0600-\u06FF]/.test(rawContent)
+        ? '▶ شاهد هذا الفيديو على OrthodoxConnect'
+        : '▶ Watch this video on OrthodoxConnect';
+      imageText = imageText ? imageText + '\n\n' + watchLine : watchLine;
+    } else if (!rawContent) {
+      imageText = 'A post from OrthodoxConnect.';
+    }
+
+    // Load the post's photo/thumbnail. Video posts carry a derived YouTube
+    // thumbnail in image_url. Fetch it as a blob first: many thumbnail
+    // hosts don't send CORS headers for <img> loads, so the old
+    // crossOrigin load failed and video cards shipped with no picture at
+    // all. A blob object URL is same-origin, so the canvas stays clean
+    // for toBlob. Fall back to a CORS <img> load; if the picture still
+    // can't be drawn safely, ship the card without it (never blank).
+    let photoUrl = String(p.imageUrl || p.image || p.image_url || '');
+    if (!photoUrl && isVideoPost) {
+      const embed = parseVideoEmbed(videoSource);
+      const ytId = embed?.embedUrl.match(/embed\/([\w-]{11})/)?.[1];
+      if (ytId) photoUrl = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+    }
+    let photoImg: HTMLImageElement | null = null;
+    let photoObjUrl: string | null = null;
+    let photoW = 0, photoH = 0;
+    const loadImg = (src: string, cors: boolean) => new Promise<HTMLImageElement>((resolve, reject) => {
+      const im = new Image();
+      if (cors) im.crossOrigin = 'anonymous';
+      im.onload = () => resolve(im);
+      im.onerror = () => reject(new Error('photo'));
+      im.src = src;
+    });
+    if (photoUrl) {
+      try {
+        const resp = await fetch(photoUrl, { mode: 'cors' });
+        if (resp.ok) {
+          const blob = await resp.blob();
+          if (blob.type.startsWith('image/')) {
+            photoObjUrl = URL.createObjectURL(blob);
+            photoImg = await loadImg(photoObjUrl, false);
+          }
+        }
+      } catch { photoImg = null; }
+      if (!photoImg) {
+        try { photoImg = await loadImg(photoUrl, true); } catch { photoImg = null; }
+      }
+      if (photoImg && !(photoImg.naturalWidth > 0 && photoImg.naturalHeight > 0)) photoImg = null;
+      if (photoImg) {
+        const ps = Math.min((W - 240) / photoImg.naturalWidth, 520 / photoImg.naturalHeight);
+        photoW = Math.max(1, Math.floor(photoImg.naturalWidth * ps));
+        photoH = Math.max(1, Math.floor(photoImg.naturalHeight * ps));
+      }
+    }
+    const photoBlock = photoImg ? photoH + 80 : 0;
+
+    // Never ship an empty card: if there are no words and no picture, bail
+    // out so the share falls back to a plain text share (the post's words
+    // plus its link) instead of a blank picture.
+    if (!imageText.trim() && !photoImg) {
+      if (photoObjUrl) URL.revokeObjectURL(photoObjUrl);
+      return null;
+    }
     const maxW = W - 220;
     const isRtl = (s: string) => /[\u0600-\u06FF]/.test(s);
     const wrap = (text: string, font: string): string[] => {
@@ -297,6 +342,7 @@ async function buildPostShareImage(post: Post): Promise<Blob | null> {
     ctx.font = '30px Georgia, serif';
     ctx.fillText('Faith \u00B7 Fellowship \u00B7 Community', cx, H - 96);
 
+    if (photoObjUrl) URL.revokeObjectURL(photoObjUrl);
     return await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), 'image/png'));
   } catch {
     return null;

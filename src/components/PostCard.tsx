@@ -131,224 +131,6 @@ export function extractCleanVideoId(raw?: string): string | null {
 }
 
 
-// Renders a post as a shareable picture card (1080x1350 PNG). Apps like
-// Threads strip shared text but always show an attached image, so the verse
-// travels inside the picture and can't be dropped.
-async function buildPostShareImage(post: Post): Promise<Blob | null> {
-  try {
-    const W = 1080, H = 1350;
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-
-    const bg = ctx.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, '#101a33');
-    bg.addColorStop(1, '#000000');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, W, H);
-
-    ctx.strokeStyle = '#2563eb';
-    ctx.lineWidth = 10;
-    ctx.strokeRect(28, 28, W - 56, H - 56);
-    ctx.lineWidth = 3;
-    ctx.strokeRect(54, 54, W - 108, H - 108);
-
-    const cx = W / 2;
-    let y = 158;
-    ctx.textBaseline = 'alphabetic';
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 54px Georgia, serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('\u271D OrthodoxConnect', cx, y);
-    y += 42;
-    ctx.strokeStyle = '#2563eb';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(150, y);
-    ctx.lineTo(W - 150, y);
-    ctx.stroke();
-    y += 88;
-
-    const p: any = post as any;
-    const authorName = String(p.authorName || p.author_name || 'OrthodoxConnect').slice(0, 60);
-    ctx.fillStyle = '#dbe7ff';
-    ctx.font = 'bold 46px Georgia, serif';
-    ctx.fillText(authorName, cx, y);
-    y += 96;
-
-    // Work out the card's words BEFORE loading the photo, so the text can
-    // leave room for it. (Long posts used to eat the whole card, so the
-    // photo was skipped entirely and the shared card came out text-only.)
-    // Share-card fix: links are untappable on a picture, and a URL is one
-    // giant word, so it runs off the card edges. Strip them from the IMAGE
-    // text only; the post itself keeps its clickable links.
-    const rawContent = String(p.content || '').trim();
-    let imageText = rawContent.split('\n').flatMap((ln) => {
-      if (!/https?:\/\//.test(ln)) return [ln];
-      const cleaned = ln.replace(/https?:\/\/\S+/g, '').trim();
-      return cleaned === '' || cleaned === '🔗' ? [] : [cleaned];
-    }).join('\n').trim();
-    // Video posts: the content is usually just the video link, which the
-    // link-stripper removes — that is how video shares came out as empty
-    // cards. Give them a real watch line (plus any caption words).
-    const videoSource = p.videoId || p.video_id || p.video || undefined;
-    const isVideoPost = !!(videoSource && (parseVideoEmbed(videoSource) || extractCleanVideoId(videoSource)));
-    if (isVideoPost) {
-      const watchLine = /[\u0600-\u06FF]/.test(rawContent)
-        ? '▶ شاهد هذا الفيديو على OrthodoxConnect'
-        : '▶ Watch this video on OrthodoxConnect';
-      imageText = imageText ? imageText + '\n\n' + watchLine : watchLine;
-    } else if (!rawContent) {
-      imageText = 'A post from OrthodoxConnect.';
-    }
-
-    // Load the post's photo/thumbnail. Video posts carry a derived YouTube
-    // thumbnail in image_url. Fetch it as a blob first: many thumbnail
-    // hosts don't send CORS headers for <img> loads, so the old
-    // crossOrigin load failed and video cards shipped with no picture at
-    // all. A blob object URL is same-origin, so the canvas stays clean
-    // for toBlob. Fall back to a CORS <img> load; if the picture still
-    // can't be drawn safely, ship the card without it (never blank).
-    let photoUrl = String(p.imageUrl || p.image || p.image_url || '');
-    if (!photoUrl && isVideoPost) {
-      const embed = parseVideoEmbed(videoSource);
-      const ytId = embed?.embedUrl.match(/embed\/([\w-]{11})/)?.[1];
-      if (ytId) photoUrl = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
-    }
-    let photoImg: HTMLImageElement | null = null;
-    let photoObjUrl: string | null = null;
-    let photoW = 0, photoH = 0;
-    const loadImg = (src: string, cors: boolean) => new Promise<HTMLImageElement>((resolve, reject) => {
-      const im = new Image();
-      if (cors) im.crossOrigin = 'anonymous';
-      im.onload = () => resolve(im);
-      im.onerror = () => reject(new Error('photo'));
-      im.src = src;
-    });
-    if (photoUrl) {
-      try {
-        const resp = await fetch(photoUrl, { mode: 'cors' });
-        if (resp.ok) {
-          const blob = await resp.blob();
-          if (blob.type.startsWith('image/')) {
-            photoObjUrl = URL.createObjectURL(blob);
-            photoImg = await loadImg(photoObjUrl, false);
-          }
-        }
-      } catch { photoImg = null; }
-      if (!photoImg) {
-        try { photoImg = await loadImg(photoUrl, true); } catch { photoImg = null; }
-      }
-      if (photoImg && !(photoImg.naturalWidth > 0 && photoImg.naturalHeight > 0)) photoImg = null;
-      if (photoImg) {
-        const ps = Math.min((W - 240) / photoImg.naturalWidth, 520 / photoImg.naturalHeight);
-        photoW = Math.max(1, Math.floor(photoImg.naturalWidth * ps));
-        photoH = Math.max(1, Math.floor(photoImg.naturalHeight * ps));
-      }
-    }
-    const photoBlock = photoImg ? photoH + 80 : 0;
-
-    // Never ship an empty card: if there are no words and no picture, bail
-    // out so the share falls back to a plain text share (the post's words
-    // plus its link) instead of a blank picture.
-    if (!imageText.trim() && !photoImg) {
-      if (photoObjUrl) URL.revokeObjectURL(photoObjUrl);
-      return null;
-    }
-    const maxW = W - 220;
-    const isRtl = (s: string) => /[\u0600-\u06FF]/.test(s);
-    const wrap = (text: string, font: string): string[] => {
-      ctx.font = font;
-      const lines: string[] = [];
-      for (const para of text.split('\n')) {
-        if (!para.trim()) { lines.push(''); continue; }
-        const words = para.split(/\s+/);
-        let line = '';
-        for (const w of words) {
-          const t = line ? line + ' ' + w : w;
-          if (line && ctx.measureText(t).width > maxW) { lines.push(line); line = w; }
-          else { line = t; }
-        }
-        if (line) lines.push(line);
-      }
-      return lines;
-    };
-
-    let fontSize = 46;
-    let lines: string[] = [];
-    while (fontSize >= 28) {
-      lines = wrap(imageText, fontSize + 'px Georgia, serif');
-      if (lines.length <= 20) break;
-      fontSize -= 4;
-    }
-    lines = lines.slice(0, 20);
-
-    let lineH = fontSize * 1.55;
-    // Fit the text above the footer: shrink first, then trim trailing lines.
-    const textBottomLimit = H - 170 - 40 - photoBlock;
-    const textEndY = () => {
-      let yy = y;
-      for (const line of lines) yy += line ? lineH : lineH * 0.55;
-      return yy;
-    };
-    while (textEndY() > textBottomLimit && fontSize > 28) {
-      fontSize -= 4;
-      lines = wrap(imageText, fontSize + 'px Georgia, serif').slice(0, 20);
-      lineH = fontSize * 1.55;
-    }
-    while (lines.length > 0 && textEndY() > textBottomLimit) lines.pop();
-    ctx.fillStyle = '#dbe7ff';
-    for (const line of lines) {
-      if (!line) { y += lineH * 0.55; continue; }
-      ctx.direction = isRtl(line) ? 'rtl' : 'ltr';
-      ctx.textAlign = 'center';
-      ctx.fillText(line, cx, y);
-      y += lineH;
-    }
-    ctx.direction = 'ltr';
-
-    // Draw the preloaded photo below the text (space was reserved above).
-    if (photoImg) {
-      const dx = Math.round(cx - photoW / 2);
-      const dy = Math.round(y + 28);
-      const rr = (x: number, yy: number, w: number, h: number, r: number) => {
-        ctx.beginPath();
-        ctx.moveTo(x + r, yy);
-        ctx.arcTo(x + w, yy, x + w, yy + h, r);
-        ctx.arcTo(x + w, yy + h, x, yy + h, r);
-        ctx.arcTo(x, yy + h, x, yy, r);
-        ctx.arcTo(x, yy, x + w, yy, r);
-        ctx.closePath();
-      };
-      ctx.save();
-      rr(dx, dy, photoW, photoH, 26);
-      ctx.clip();
-      ctx.drawImage(photoImg, dx, dy, photoW, photoH);
-      ctx.restore();
-      ctx.strokeStyle = '#2563eb';
-      ctx.lineWidth = 3;
-      rr(dx, dy, photoW, photoH, 26);
-      ctx.stroke();
-      y = dy + photoH + 52;
-    }
-
-    ctx.fillStyle = '#93c5fd';
-    ctx.textAlign = 'center';
-    ctx.font = '36px Georgia, serif';
-    ctx.fillText('orthodoxconnect.live', cx, H - 148);
-    ctx.font = '30px Georgia, serif';
-    ctx.fillText('Faith \u00B7 Fellowship \u00B7 Community', cx, H - 96);
-
-    if (photoObjUrl) URL.revokeObjectURL(photoObjUrl);
-    return await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), 'image/png'));
-  } catch {
-    return null;
-  }
-}
-
 export const PostCard: React.FC<PostCardProps> = ({
   post,
   currentProfile,
@@ -1398,19 +1180,26 @@ export const PostCard: React.FC<PostCardProps> = ({
           type="button"
           onClick={async () => {
             const shareUrl = `https://orthodoxconnect.live/post/${post.id}`;
-            const shareText = post.content ? String(post.content).slice(0, 280) : 'OrthodoxConnect';
-            // One share path for web + native (utils/share): inside the app
-            // the WebView has no navigator.share, so the old inline code
-            // silently fell back to copying the link — Hany only ever saw
-            // "Copied." instead of the Android share sheet. shareContent
-            // uses the Capacitor Share plugin on native (native sheet),
-            // keeps the picture-card navigator.share on the web, and only
-            // copies as the last resort.
-            let shareImg: Blob | null = null;
-            try {
-              shareImg = await buildPostShareImage(post);
-            } catch { /* text-only share */ }
-            await shareContent({ title: 'OrthodoxConnect', text: shareText, url: shareUrl, imageBlob: shareImg });
+            // Clickable link card (Hany, 2026-12-21): share the post LINK,
+            // never a generated picture file — a picture can't be tapped
+            // through anywhere. With the link, Facebook builds its own
+            // preview card from the post page's OG tags, and tapping the
+            // card opens the post (which leads into the app). shareContent
+            // opens the native sheet on the app (Capacitor Share) and
+            // navigator.share on the web, copying only as the last resort.
+            const rawShare = String(post.content || '').trim();
+            const wordsOnly = rawShare.replace(/https?:\/\/\S+/g, '').trim();
+            let shareText: string;
+            if (wordsOnly) {
+              shareText = rawShare.slice(0, 280);
+            } else if (parsedEmbed || cleanVideoId) {
+              shareText = /[\u0600-\u06FF]/.test(rawShare) || language === 'ar'
+                ? '▶ شاهد هذا الفيديو على OrthodoxConnect'
+                : '▶ Watch this video on OrthodoxConnect';
+            } else {
+              shareText = 'A post from OrthodoxConnect';
+            }
+            await shareContent({ title: 'OrthodoxConnect', text: shareText, url: shareUrl });
           }}
           className="p-2 text-(--tx-soft) hover:text-(--tx-head) hover:bg-(--bg-inset) dark:hover:bg-[#282019] rounded-xl transition-colors cursor-pointer"
           title={language === 'ar' ? 'مشاركة المنشور' : 'Share post'}

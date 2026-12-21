@@ -1751,12 +1751,18 @@ async function renderSharePage(db: D1Database, kind: string, id: string): Promis
             : safeImgUrl(p.image_url, DEFAULT_IMG);
         if (ytId) { imageW = '480'; imageH = '360'; }
         title = `${p.author_name || 'Orthodox Parishioner'} on OrthodoxConnect`;
-        if (text) {
-          desc = text.length > 200 ? text.slice(0, 200) + '…' : text;
-        } else if (ytId) {
-          desc = '🎬 Shared a video on OrthodoxConnect';
+        // OG description must never be a raw URL: video posts often carry
+        // only the video link as their content, and Facebook would show
+        // that bare link as the card's text. Use a clean line instead.
+        const trimmedText = text.trim();
+        const urlOnlyText = !trimmedText || /^https?:\/\/\S+$/.test(trimmedText);
+        const isVideoPost = Boolean(ytId || p.video_id);
+        if (!urlOnlyText) {
+          desc = trimmedText.length > 200 ? trimmedText.slice(0, 200) + '…' : trimmedText;
+        } else if (isVideoPost) {
+          desc = 'Watch this video on OrthodoxConnect';
         } else {
-          desc = 'A post from the OrthodoxConnect parish feed.';
+          desc = 'Faith · Fellowship · Community';
         }
         image = postImg;
         if (!ytId && postImg !== DEFAULT_IMG) { imageW = '1200'; imageH = '630'; }

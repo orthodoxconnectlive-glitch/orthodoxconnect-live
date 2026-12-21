@@ -41,6 +41,7 @@ import { uploadMediaFile } from '../utils/storage';
 import { TimeAgo } from '../components/TimeAgo';
 import { ClergyBadge } from '../components/ClergyBadge';
 import { formatTimeAgo, isRecentlyActive, presenceLabel } from '../utils/timeAgo';
+import { renderLinkedMessageText } from '../utils/linkify';
 
 interface ChatContact {
   id: string;
@@ -1109,7 +1110,14 @@ export const MessengerView: React.FC<MessengerViewProps> = ({ initialContactId, 
                         : 'bg-[#e4e6eb] dark:bg-[#3a3b3c] text-gray-900 dark:text-gray-100 rounded-bl-xs'
                     }`}
                   >
-                    {msg.content && <p className="whitespace-pre-wrap">{msg.content}</p>}
+                    {msg.content && (
+                      <p className="whitespace-pre-wrap">
+                        {renderLinkedMessageText(
+                          msg.content,
+                          isMe ? 'text-white underline break-all' : undefined
+                        )}
+                      </p>
+                    )}
 
                     {/* Image Attachment */}
                     {msg.image_url && (

@@ -13,6 +13,7 @@ import {
 import { GroupRoom } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { renderLinkedMessageText } from '../utils/linkify';
 
 interface GroupRoomModalProps {
   room: GroupRoom | null;
@@ -183,7 +184,7 @@ export const GroupRoomModal: React.FC<GroupRoomModalProps> = ({ room, isOpen, on
                   <span className="text-stone-500">{msg.time}</span>
                 </div>
                 <p className="text-stone-200 bg-stone-950 p-2 rounded-lg border border-stone-800">
-                  {msg.text}
+                  {renderLinkedMessageText(msg.text, 'text-amber-300 underline break-all')}
                 </p>
               </div>
             ))}
